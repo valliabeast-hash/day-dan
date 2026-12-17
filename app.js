@@ -6,7 +6,7 @@
  * Hooks for later rounds: chat / @Gemini / Firebase (đợt 2), Android widget + "Dạy đàn" Google Calendar (đợt 3). */
 'use strict';
 (function () {
-const VER = '2.0';
+const VER = '2.1';
 const SCOPE = 'https://www.googleapis.com/auth/drive';
 const COLS = ['students', 'packs', 'att', 'extra', 'songs', 'notes', 'tabs', 'set'];
 const WD = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -35,7 +35,11 @@ class NeedSignin extends Error { constructor() { super('needs-signin'); } }
 
 /* ---------- local store ---------- */
 let EMAIL = localStorage.getItem('dd.email') || '';
-const key = (k) => 'dd.' + k + '.' + EMAIL;
+/* ME = whose data this device shows. Normally the signed-in account; a second account of the same teacher
+   (e.g. Minh's phone account) can be linked to the main one in Settings (per device, dd.as.<email>). */
+const asOf = (e) => (e && localStorage.getItem('dd.as.' + e)) || '';
+let ME = asOf(EMAIL) || EMAIL;
+const key = (k) => 'dd.' + k + '.' + ME;
 let D = null;
 let REV = 0;
 function blank() { const o = { v: 1 }; COLS.forEach((c) => (o[c] = {})); return o; }
@@ -99,7 +103,7 @@ async function finishSignIn() {
   const r = await fetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,displayName)', { headers: { Authorization: 'Bearer ' + t } }).then((x) => x.json());
   const em = r && r.user && r.user.emailAddress; if (!em) throw new Error('Không đọc được tài khoản Google.');
   if (r.user.displayName) localStorage.setItem('dd.gname.' + em, r.user.displayName);
-  if (em !== EMAIL) { EMAIL = em; localStorage.setItem('dd.email', em); loadLocal(); }
+  if (em !== EMAIL) { EMAIL = em; ME = asOf(em) || em; localStorage.setItem('dd.email', em); loadLocal(); }
   SY.need = false;
 }
 /* ---------- Drive ---------- */
@@ -140,7 +144,7 @@ const shareFolder = (id, email) => api('files/' + id + '/permissions?sendNotific
 const SY = { busy: false, again: false, err: '', need: false };
 const sst = () => { try { return JSON.parse(localStorage.getItem(key('sync')) || '{}'); } catch { return {}; } };
 const sstSave = (s) => localStorage.setItem(key('sync'), JSON.stringify(s));
-const fileName = () => 'gv-' + EMAIL + '.json';
+const fileName = () => 'gv-' + ME + '.json';
 function merge(remote) {
   let up = false, down = false;
   for (const c of COLS) {
@@ -400,7 +404,10 @@ function viewNotes() {
 }
 function viewSettings() {
   const s = S(), st = sst();
-  let b = '<div class="card"><b>Tài khoản</b><div class="sub">' + esc(EMAIL) + '</div><div class="foot" style="justify-content:flex-start"><button class="btn sm" data-act="signOut">Đăng xuất</button></div></div>';
+  let b = '<div class="card"><b>Tài khoản</b><div class="sub">' + esc(EMAIL) + '</div>' +
+    (ME !== EMAIL ? '<div class="banner">Máy này dùng dữ liệu của tài khoản chính <b>' + esc(ME) + '</b>: học viên, Note và chat hiện như của tài khoản đó.</div>' : '') +
+    '<div class="foot" style="justify-content:flex-start"><button class="btn sm" data-act="signOut">Đăng xuất</button>' +
+    (DEMO ? '' : ME !== EMAIL ? '<button class="btn sm" data-act="asOff">Thôi, dùng dữ liệu riêng</button>' : (st.folderId ? '<button class="btn sm" data-act="asPick">Đây là tài khoản phụ của tôi…</button>' : '')) + '</div></div>';
   if (!DEMO) b += '<div class="card"><b>Đồng bộ Google Drive</b><div class="sub">Thư mục: ' + esc(st.folderName || '–') + '<br>Lần cuối: ' + (st.last ? new Date(st.last).toLocaleString('vi-VN') : 'chưa') + '</div>' + (SY.err ? '<div class="banner bad">' + esc(SY.err) + '</div>' : '') + '<div class="foot" style="justify-content:flex-start"><button class="btn sm pri" data-act="syncNow">Đồng bộ ngay</button><button class="btn sm" data-act="changeFolder">Đổi thư mục</button></div>' +
     '<label>Chia sẻ thư mục cho em (Gmail của em)</label><div class="row"><input class="grow" id="shareEmail" type="email" placeholder="ten@gmail.com"><button class="btn sm" data-act="share">Chia sẻ</button></div><div class="sub" style="margin-top:4px">Em được quyền sửa trong thư mục này. App của mỗi người chỉ hiện học viên và Note của người đó.</div></div>';
   b += '<div class="card"><b>Học bù và nhắc đóng tiền</b><label>Hạn học bù mặc định (ngày sau buổi nghỉ có phép)</label><input type="number" min="1" max="120" value="' + esc(s.makeupDays) + '" data-set="makeupDays"><div class="sub">Hạn chỉ để nhắc, app không tự trừ buổi. Sửa riêng cho từng học viên trong trang Sửa học viên.</div><label>Báo sắp hết buổi khi còn (buổi)</label><input type="number" min="0" max="20" value="' + esc(s.lowLeft) + '" data-set="lowLeft"></div>';
@@ -592,8 +599,28 @@ const ACT = {
     const w = $('#wErr'); if (w) w.textContent = '';
     AUTH.token(true).then(finishSignIn).then(() => { render(); if (sst().folderId) sync(); }).catch((e) => { if (w) w.textContent = e.message; else toast(e.message); });
   },
-  signOut: async () => { if (!confirm('Đăng xuất khỏi ' + EMAIL + '? Dữ liệu đã đồng bộ vẫn nằm trên Drive.')) return; await AUTH.signOut().catch(() => {}); EMAIL = ''; localStorage.removeItem('dd.email'); render(); },
+  signOut: async () => { if (!confirm('Đăng xuất khỏi ' + EMAIL + '? Dữ liệu đã đồng bộ vẫn nằm trên Drive.')) return; await AUTH.signOut().catch(() => {}); EMAIL = ''; ME = ''; localStorage.removeItem('dd.email'); render(); },
   findAgain: () => renderPickFolder(),
+  asPick: async () => {
+    const st = sst(); if (!st.folderId) return toast('Chọn thư mục trước.');
+    let ems = [];
+    try { const r = await api('files?q=' + q("'" + st.folderId + "' in parents and name contains 'gv-' and trashed=false") + '&fields=files(name)' + ALL); ems = (r.files || []).map((f) => (f.name.match(/^gv-(.+)\.json$/) || [])[1]).filter((e) => e && e !== EMAIL); } catch (e) { return toast(e.message); }
+    openSheet(hd('Tài khoản chính') + '<p class="sub">Nếu ' + esc(EMAIL) + ' là tài khoản phụ của bạn, chọn tài khoản chính để máy này hiện đúng học viên, Note và chat của bạn. Chỉ áp dụng trên máy này. Đừng chọn tài khoản của người khác.</p>' +
+      (ems.length ? ems.map((e) => '<button class="btn" style="width:100%;margin-top:8px" data-act="asSet" data-e="' + esc(e) + '">' + esc(e) + '</button>').join('') : '<p class="sub">Chưa thấy tài khoản nào khác trong thư mục. Mở app bằng tài khoản chính và đồng bộ một lần trước.</p>'));
+  },
+  asSet: (d) => {
+    const e = d.e; if (!e || e === EMAIL) return;
+    if (!confirm('Máy này sẽ dùng dữ liệu của ' + e + '. Học viên đã thêm bằng ' + EMAIL + ' (nếu có) không hiện nữa nhưng vẫn còn trên Drive. Tiếp tục?')) return;
+    const old = sst(); localStorage.setItem('dd.as.' + EMAIL, e); ME = e; loadLocal();
+    const st = sst(); if (!st.folderId) { Object.assign(st, { folderId: old.folderId, folderName: old.folderName, synced: -1 }); delete st.fileId; delete st.mod; sstSave(st); }
+    closeSheet(false); toast('Đã nối với ' + e); sync(); chPoll(true);
+  },
+  asOff: () => {
+    if (!confirm('Thôi dùng dữ liệu của ' + ME + ' trên máy này?')) return;
+    const old = sst(); localStorage.removeItem('dd.as.' + EMAIL); ME = EMAIL; loadLocal();
+    const st = sst(); if (!st.folderId) { Object.assign(st, { folderId: old.folderId, folderName: old.folderName, synced: -1 }); delete st.fileId; delete st.mod; sstSave(st); }
+    render(); sync(); chPoll(true);
+  },
   useFolder: (d) => { const f = renderPickFolder.list[+d.i]; const st = sst(); Object.assign(st, { folderId: f.id, folderName: f.name }); delete st.fileId; delete st.mod; st.synced = -1; sstSave(st); render(); sync(); },
   newFolder: async () => { if (!confirm('Tạo thư mục "Dạy đàn" trong Google Drive của ' + EMAIL + '?')) return; try { const f = await makeFolder(); renderPickFolder.list = [f]; ACT.useFolder({ i: 0 }); toast('Đã tạo thư mục'); } catch (e) { toast(e.message); } },
   webClient: () => { const v = $('#webCid').value.trim(); if (!/\.apps\.googleusercontent\.com$/.test(v)) return toast('Client ID phải kết thúc bằng .apps.googleusercontent.com'); localStorage.setItem('dd.webClient', v); toast('Đã lưu'); render(); },
@@ -630,18 +657,18 @@ const CH = { mine: null, others: {}, poll: 0, busy: false, blobs: {}, sending: f
 const chKey = () => key('chat');
 function chLoad() {
   try { const c = JSON.parse(localStorage.getItem(chKey()) || 'null') || {}; CH.mine = c.mine || null; CH.others = c.others || {}; CH.read = c.read || 0; CH.seen = c.seen || 0; } catch { CH.mine = null; CH.others = {}; CH.read = 0; CH.seen = 0; }
-  if (!CH.mine) CH.mine = { v: 1, email: EMAIL, name: myName(), msgs: [] };
+  if (!CH.mine) CH.mine = { v: 1, email: ME, name: myName(), msgs: [] };
 }
 function chSave() { localStorage.setItem(chKey(), JSON.stringify({ mine: CH.mine, others: CH.others, read: CH.read, seen: CH.seen })); }
-function myName() { return S().myName || localStorage.getItem('dd.gname.' + EMAIL) || (EMAIL.split('@')[0] || 'Mình'); }
-const chFile = () => 'chat-' + EMAIL + '.json';
+function myName() { return S().myName || localStorage.getItem('dd.gname.' + ME) || localStorage.getItem('dd.gname.' + EMAIL) || (ME.split('@')[0] || 'Mình'); }
+const chFile = () => 'chat-' + ME + '.json';
 function allMsgs() {
   const out = [];
   const add = (f, mine) => (f && f.msgs || []).forEach((m) => out.push(Object.assign({ from: f.email, name: m.ai ? 'Gemini' : (f.name || f.email), mine: mine && !m.ai }, m)));
   add(CH.mine, true); Object.values(CH.others).forEach((f) => add(f, false));
   return out.sort((a, b) => a.ts - b.ts);
 }
-const unread = () => allMsgs().filter((m) => !m.mine && !(m.ai && m.from === EMAIL) && m.ts > (CH.read || 0)).length;
+const unread = () => allMsgs().filter((m) => !m.mine && !(m.ai && m.from === ME) && m.ts > (CH.read || 0)).length;
 function unionMsgs(a, b) { const m = {}; [...(a || []), ...(b || [])].forEach((x) => (m[x.id] = x)); return Object.values(m).sort((x, y) => x.ts - y.ts); }
 
 async function chUpload() {
@@ -669,7 +696,7 @@ async function chPoll(quiet) {
     let got = false; const before = CH.seen || 0;
     for (const f of r.files || []) {
       const em = f.name.replace(/^chat-/, '').replace(/\.json$/, '');
-      if (em === EMAIL) {
+      if (em === ME) {
         if (f.id === st.chatId && f.modifiedTime === st.chatMod) continue;
         const txt = await api('files/' + f.id + '?alt=media&supportsAllDrives=true', { text: true }); let j = null; try { j = JSON.parse(txt); } catch { /* */ }
         if (j) { const n = CH.mine.msgs.length; CH.mine.msgs = unionMsgs(CH.mine.msgs, j.msgs); st.chatId = f.id; st.chatMod = f.modifiedTime; sstSave(st); got = got || CH.mine.msgs.length !== n; }
@@ -680,7 +707,7 @@ async function chPoll(quiet) {
       if (j) { CH.others[em] = Object.assign(j, { email: em, mod: f.modifiedTime, fid: f.id }); got = true; }
     }
     if (got) {
-      const fresh = allMsgs().filter((m) => !m.mine && !(m.ai && m.from === EMAIL) && m.ts > before);
+      const fresh = allMsgs().filter((m) => !m.mine && !(m.ai && m.from === ME) && m.ts > before);
       CH.seen = Math.max(before, ...allMsgs().map((m) => m.ts), 0);
       const looking = UI.tab === 'chat' && !document.hidden;
       if (looking) CH.read = CH.seen;
@@ -892,7 +919,7 @@ function chatSettings() {
 
 /* ---------- demo data (preview only: ?demo=1) ---------- */
 function seedDemo() {
-  EMAIL = 'demo@thu'; loadLocal(); if (live('students').length) return;
+  EMAIL = 'demo@thu'; ME = EMAIL; loadLocal(); if (live('students').length) return;
   const t = today(), wd = dOf(t).getDay();
   const mk = (name, area, slots, n, extra = {}) => { const s = Object.assign({ id: uid(), name, area, slots, start: addDays(t, -30), level: 'Cấp 1', contact: '0901 234 567' }, extra); put('students', s); put('packs', { id: uid(), sid: s.id, n, fee: '1600000', paid: addDays(t, -28) }); return s; };
   const a = mk('Bé An', 'Q12', [{ wd, t: '08:15', dur: 60 }, { wd: (wd + 3) % 7, t: '08:15', dur: 60 }], 8, { maps: 'https://maps.google.com', addr: '12 Lê Văn Khương' });
@@ -902,7 +929,7 @@ function seedDemo() {
   put('songs', { id: uid(), sid: a.id, name: 'Für Elise', status: 'doing' }); put('songs', { id: uid(), sid: a.id, name: 'Twinkle Twinkle', status: 'done' }); put('songs', { id: uid(), sid: b.id, name: 'River Flows in You', status: 'new' });
   const tb = uid(); put('tabs', { id: tb, name: 'Ý tưởng', o: 0 }); put('tabs', { id: uid(), name: 'Mua sắm', o: 1 });
   ensureCodes(); const ca = get('students', c.id).code, aa = get('students', a.id).code;
-  const T0 = Date.now() - 3600e3; CH.mine = { v: 1, email: EMAIL, name: 'Minh', msgs: [{ id: 'd1', ts: T0, text: 'Chiều nay em dạy thay anh buổi Chị Hoa được không?' }] };
+  const T0 = Date.now() - 3600e3; CH.mine = { v: 1, email: ME, name: 'Minh', msgs: [{ id: 'd1', ts: T0, text: 'Chiều nay em dạy thay anh buổi Chị Hoa được không?' }] };
   CH.others = { 'em@thu': { email: 'em@thu', name: 'Em', msgs: [{ id: 'd2', ts: T0 + 600e3, text: 'Được anh, 10h em qua Gò Vấp.' }, { id: 'd3', ts: T0 + 900e3, text: 'Gửi anh bài mới', files: [{ id: 'f1', name: 'River Flows in You.pdf', size: 820000, mime: 'application/pdf', link: '#' }] }] } };
   CH.mine.msgs.push({ id: 'd4', ts: T0 + 1200e3, text: '@Gemini tuần này học viên nào sắp hết buổi?' }, { id: 'd5', ts: T0 + 1210e3, ai: 1, text: 'Chào anh Minh! Theo dữ liệu hiện tại:\n- **' + ca + '** còn 0 buổi, nên nhắc đóng tiền gói mới.\n- **' + aa + '** còn 4/8 buổi và đang chờ 1 buổi học bù.' }); CH.read = T0; chSave();
   put('notes', { id: uid(), title: 'Sách cho Khang', body: 'Mua Bastien cấp 2\nHỏi phụ huynh về đàn ở nhà', tab: tb });
