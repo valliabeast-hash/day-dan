@@ -480,3 +480,87 @@ button.sday:active{transform:scale(.94)}
 .li.dayses{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:12px 10px;border:1px solid var(--line);border-radius:var(--r);margin:6px 0;background:var(--card)}
 .li.dayses.st-present b{color:var(--ok)}.li.dayses.st-absent b{color:var(--bad)}.li.dayses.st-excused b{color:var(--ex)}
 .ac .sub .tg.ctr{margin-left:4px;font-size:11.5px;vertical-align:1px}
+
+/* ---------- đợt 7: Lịch like Google Calendar's week, Học viên tabs, Chat switch in the top bar, Nơi dạy row ---------- */
+.top h1.fit{flex:none;margin-right:10px}
+.tmid{flex:1;display:flex;align-items:center;min-width:0}
+.top h1 .ttl{display:inline-flex;align-items:center;gap:2px;font:inherit;color:inherit;padding:4px 6px;margin-left:-6px;border-radius:9px}
+.top h1 .ttl:active,.top h1 .ttl.open{background:var(--soft)}
+.ttl .caret{width:22px;height:22px;transition:transform .15s}.ttl.open .caret{transform:rotate(180deg)}
+.ic.tdy{position:relative}
+.ic.tdy span{position:absolute;left:0;right:0;top:50%;margin-top:-4px;text-align:center;font-size:10.5px;font-weight:700;line-height:12px}
+.calsc{padding-top:8px}
+.cdrop{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:8px 8px 6px;margin:0 0 10px;box-shadow:0 6px 18px rgba(0,0,0,.06)}
+.mchips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px 2px 8px;align-items:center}
+.mchips::-webkit-scrollbar{display:none}
+.mchips .yr{flex:none;font-size:13px;font-weight:650;color:var(--sub);padding:0 2px 0 6px}
+.mchips .fc{flex:none}
+.dg{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
+.dc{display:flex;flex-direction:column;align-items:center;gap:1px;padding:3px 0 4px;border-radius:10px}
+.dc b{font-size:15px;font-weight:550;width:32px;height:32px;line-height:32px;text-align:center;border-radius:50%}
+.dc.out{color:var(--sub);opacity:.6}
+.dc.today b{background:var(--acc);color:#fff}
+.dc.inwk{background:var(--acc2)}
+.calsw{touch-action:pan-y}
+.calsw.sl-l{animation:slL .18s ease-out}.calsw.sl-r{animation:slR .18s ease-out}
+@keyframes slL{from{opacity:.35;transform:translateX(28px)}}
+@keyframes slR{from{opacity:.35;transform:translateX(-28px)}}
+.hint{text-align:center;margin:10px 6px 0;font-size:12.5px}
+/* week hour grid */
+.calsw{--hw:40px}
+.stky{position:sticky;top:-8px;z-index:6;background:var(--bg)}
+.wg-hd{display:grid;padding:2px 0 6px;margin:0 -2px}
+.wg-day{display:flex;flex-direction:column;align-items:center;gap:1px;position:relative;padding:2px 0;border-radius:10px;min-width:0}
+.wg-day small{font-size:11.5px;color:var(--sub)}
+.wg-day b{font-size:17px;font-weight:600;width:32px;height:32px;line-height:32px;text-align:center;border-radius:50%}
+.wg-day.today small{color:var(--acc);font-weight:600}
+.wg-day.today b{background:var(--acc);color:#fff}
+.wg-day:active{background:var(--soft)}
+.wg-un{position:absolute;top:14px;right:calc(50% - 25px);min-width:15px;height:15px;line-height:15px;border-radius:8px;background:var(--org);color:#fff;font-size:10px;font-style:normal;font-weight:700;padding:0 3px}
+.wg{display:grid;position:relative;padding-top:8px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.wg-hrs{position:relative}
+.wg-hrs span{position:absolute;right:6px;font-size:11px;color:var(--sub);transform:translateY(-7px);white-space:nowrap}
+.wg-col{position:relative;border-left:1px solid var(--line);background-image:linear-gradient(var(--line) 1px,transparent 1px);background-size:100% var(--px);border-bottom:1px solid var(--line)}
+.wg-col:last-child{border-right:1px solid var(--line)}
+.wg-col.today{background-color:color-mix(in srgb,var(--acc2) 55%,transparent)}
+.wev{position:absolute;background:var(--m);color:#fff;border-radius:6px;padding:2px 4px;overflow:hidden;display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:1px;line-height:1.2;box-shadow:0 1px 2px rgba(0,0,0,.12);z-index:1}
+.wev b{font-size:12.5px;font-weight:650;width:100%;overflow:hidden;overflow-wrap:anywhere;word-break:break-word}
+.wev .wct{font-size:10px;font-weight:600;background:rgba(255,255,255,.25);border-radius:4px;padding:0 3px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wev small{font-size:11px;opacity:.9;white-space:nowrap}
+.wev .wtk{position:absolute;top:1px;right:2px;font-style:normal;font-size:11px;font-weight:800;background:rgba(255,255,255,.9);color:var(--ok);width:15px;height:15px;line-height:15px;text-align:center;border-radius:50%}
+.wev.st-present{padding-right:17px}
+.wev.st-absent,.wev.st-excused{opacity:.38}
+.wev.st-cancel{opacity:.3}.wev.st-cancel b{text-decoration:line-through}
+.wg-col .now{left:-1px;z-index:3}
+.wghost{position:absolute;left:2px;right:2px;border-radius:6px;background:var(--acc2);border:2px dashed var(--acc);z-index:2}
+.tline{display:flex;align-items:center;gap:6px;width:100%;margin:12px 0 0;padding:11px 12px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);font-size:14.5px;font-weight:550;text-align:left}
+.tline svg{width:18px;height:18px;color:var(--sub)}
+.sheet.daysh .in{max-width:560px}
+.sheet.daysh .dls{margin:-2px 2px 4px}
+@media (min-width:900px){
+  .calsw{--hw:52px}
+  .wev{padding:3px 6px}.wev b{font-size:13.5px}
+  .stky{top:-12px}
+}
+/* Học viên: status tabs (underline, spread across) with counts; subject chips stay small below */
+.utabs{display:flex;border-bottom:1px solid var(--line);margin:-4px -14px 10px;padding:0 6px;position:sticky;top:-12px;background:var(--bg);z-index:5}
+.pane .utabs{margin:-6px -16px 10px;top:-14px}
+.utabs button{flex:1;padding:11px 2px 9px;font-size:14.5px;color:var(--sub);border-bottom:2.5px solid transparent;margin-bottom:-1px;white-space:nowrap;display:inline-flex;justify-content:center;align-items:center;gap:5px;min-width:0}
+.utabs button i{font-style:normal;font-size:12px;font-weight:650;background:var(--soft);color:var(--sub);border-radius:9px;padding:0 6px;line-height:18px}
+.utabs button.on{color:var(--acc);font-weight:650;border-bottom-color:var(--acc)}
+.utabs button.on i{background:var(--acc2);color:var(--acc)}
+.utabs button.warn i{background:var(--badb);color:var(--bad)}
+.filt.mons .fc{padding:3px 10px;font-size:13px}
+@media (max-width:380px){.utabs button{font-size:13px;gap:3px}.utabs button i{padding:0 4px}}
+/* Chat: Tin nhắn | Tệp sits in the top bar */
+.tmid .chseg{margin:0}
+/* Nơi dạy row → center sheet */
+.kv.link{width:100%;text-align:left;align-items:center;color:inherit}
+.kv.link .kvr{flex:1;display:flex;flex-direction:column;align-items:flex-end;text-align:right;min-width:0}
+.kv.link .kvr small{color:var(--sub);font-size:12.5px;font-weight:450}
+.kv.link>svg{width:18px;height:18px;color:var(--sub);flex:none}
+.banner.ctrm{margin:4px 0 8px}
+.wev b{overflow-wrap:normal;word-break:normal}
+.wev.nar{padding:2px 2px}.wev.nar b{white-space:nowrap;font-size:11.5px}.wev.nar .wct{display:none}
+@media (max-width:440px){.wev{padding:2px 3px}.wev b{font-size:12px}.utabs button{font-size:13.5px;gap:4px}.utabs button i{padding:0 5px;font-size:11.5px}}
+.pane .utabs button{font-size:13.5px;gap:4px}.pane .utabs button i{padding:0 5px}
