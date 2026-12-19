@@ -501,7 +501,13 @@ button.sday:active{transform:scale(.94)}
 .dc.out{color:var(--sub);opacity:.6}
 .dc.today b{background:var(--acc);color:#fff}
 .dc.inwk{background:var(--acc2)}
-.calsw{touch-action:pan-y}
+.calsw{touch-action:pan-y;overflow-x:hidden;overflow-x:clip}
+/* swipe (đợt 9): the week / day / month before and after sit beside the shown one while the finger drags */
+.cstrk{position:relative}
+.cspane{position:absolute;top:0;width:100%;pointer-events:none}
+.cspane.prv{left:-100%}.cspane.nxt{left:100%}
+.calsw.drag{user-select:none;-webkit-user-select:none}
+.calsw.drag .cstrk{will-change:transform}
 .calsw.sl-l{animation:slL .18s ease-out}.calsw.sl-r{animation:slR .18s ease-out}
 @keyframes slL{from{opacity:.35;transform:translateX(28px)}}
 @keyframes slR{from{opacity:.35;transform:translateX(-28px)}}

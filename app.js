@@ -13,7 +13,7 @@
  * Hooks for later rounds: chat / @Gemini / Firebase (đợt 2), Android widget + "Dạy đàn" Google Calendar (đợt 3). */
 'use strict';
 (function () {
-const VER = '8.0';
+const VER = '9.0';
 const SCOPE = 'https://www.googleapis.com/auth/drive';
 const COLS = ['students', 'packs', 'att', 'extra', 'songs', 'notes', 'tabs', 'set', 'cmts', 'centers', 'pays'];
 const WD = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -689,6 +689,7 @@ function wireDrop() {
     wireDrop.busy = 1;
     setTimeout(() => { wireDrop.busy = 0; calMonth(ymAdd(UI.pm || UI.cd.slice(0, 7), n)); rerender(); }, 230);
   };
+  win.addEventListener('touchmove', (e) => { if (mode === 'h' && e.cancelable) e.preventDefault(); }, { passive: false }); // no browser fling that eats the next tap
   win.addEventListener('pointerup', end); win.addEventListener('pointercancel', end);
   // a drag is not a tap on the day under the finger
   win.addEventListener('click', (e) => { if (Date.now() - (wireDrop.drag || 0) < 350) { e.stopPropagation(); e.preventDefault(); } }, true);
@@ -706,28 +707,61 @@ function todayFlash() {
     sc.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
   } else sc.scrollTo({ top: 0, behavior: 'smooth' });
 }
-/* ← / → swipe on the calendar changes week / day / month */
+/* ← / → swipe on the calendar (đợt 9): the week / day / month follows the finger like the month drop-down,
+   with the one before and after drawn beside it; past a quarter of the width (or a quick flick) it slides on. */
 function wireCal() {
-  const el = $('#calsw');
-  if (el) {
-    let x0 = null, y0 = 0, t0 = 0;
-    el.addEventListener('touchstart', (e) => { if (e.touches.length !== 1) { x0 = null; return; } x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now(); }, { passive: true });
-    el.addEventListener('touchend', (e) => { if (x0 == null) return; const p = e.changedTouches[0], dx = p.clientX - x0, dy = p.clientY - y0; x0 = null; if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.6 && Date.now() - t0 < 800) ACT.cmove({ n: dx < 0 ? 1 : -1 }); }, { passive: true });
+  let tm = null; // long-press timer (below); a sideways drag cancels it
+  const el = $('#calsw'), tr = $('#cstrk');
+  if (el && tr) {
+    let x0 = null, y0 = 0, t0 = 0, dx = 0, mode = '', W = 0, pid = null;
+    const set = (x, anim) => { tr.style.transition = anim ? 'transform .22s ease-out' : 'none'; tr.style.transform = x ? 'translateX(' + x + 'px)' : ''; };
+    const sides = () => {
+      if (tr.querySelector('.cspane')) return;
+      const t = today();
+      [[-1, 'prv'], [1, 'nxt']].forEach(([n, c]) => { const p = document.createElement('div'); p.className = 'cspane ' + c; p.setAttribute('aria-hidden', 'true'); p.innerHTML = calBody(UI.cv, calStep(UI.cv, UI.cd, n), t).replace(/ id="/g, ' data-xid="'); tr.appendChild(p); });
+    };
+    el.addEventListener('pointerdown', (e) => { if (e.button > 0 || !e.isPrimary || wireCal.busy) return; x0 = e.clientX; y0 = e.clientY; t0 = Date.now(); dx = 0; mode = ''; W = el.clientWidth || 300; pid = e.pointerId; });
+    el.addEventListener('pointermove', (e) => {
+      if (x0 == null || e.pointerId !== pid) return;
+      const mx = e.clientX - x0, my = e.clientY - y0;
+      if (!mode) {
+        if (Math.abs(mx) > 8 && Math.abs(mx) > Math.abs(my) * 1.2) { mode = 'h'; clearTimeout(tm); tm = null; try { el.setPointerCapture(pid); } catch { /* */ } sides(); el.classList.add('drag'); }
+        else if (Math.abs(my) > 10) { x0 = null; return; } else return;
+      }
+      dx = Math.max(-W, Math.min(W, mx)); set(dx);
+    });
+    // once the drag is sideways the page owns the touch: the browser then starts no fling of its own,
+    // which would swallow the next tap (that was why the today button needed two taps after a swipe)
+    el.addEventListener('touchmove', (e) => { if (mode === 'h' && e.cancelable) e.preventDefault(); }, { passive: false });
+    const end = (e) => {
+      if (x0 == null || (e && e.pointerId !== pid)) return;
+      x0 = null;
+      if (mode !== 'h') return;
+      mode = ''; wireCal.drag = Date.now(); el.classList.remove('drag');
+      const fast = Math.abs(dx) > 30 && Date.now() - t0 < 300, n = e.type !== 'pointercancel' && (Math.abs(dx) > W * 0.25 || fast) ? (dx < 0 ? 1 : -1) : 0;
+      set(n ? -n * W : 0, true);
+      if (!n) { setTimeout(() => { if (!mode) tr.style.transition = ''; }, 240); return; }
+      wireCal.busy = 1;
+      setTimeout(() => { wireCal.busy = 0; UI.cd = calStep(UI.cv, UI.cd, n); UI.cpop = false; UI.slide = 0; rerender(); }, 230);
+    };
+    el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+    // a drag is not a tap on the lesson / day under the finger
+    el.addEventListener('click', (e) => { if (Date.now() - (wireCal.drag || 0) < 350) { e.stopPropagation(); e.preventDefault(); } }, true);
     if (UI.slide) { el.classList.add(UI.slide > 0 ? 'sl-l' : 'sl-r'); UI.slide = 0; }
   }
   const ch = $('#mchips .on'); if (ch) { const box = $('#mchips'); box.scrollLeft = ch.offsetLeft - (box.clientWidth - ch.offsetWidth) / 2; }
   wireDrop(); todayFlash();
   // long-press (or right-click) an empty slot → add a buổi lẻ / học bù at that time
   const g = $('#wgrid'); if (!g) return;
-  let tm = null, sx = 0, sy = 0;
-  const go = (col, y) => {
+  let sx = 0, sy = 0;
+  const go = (col, y, held) => {
     if (Date.now() - (go.at || 0) < 900) return; go.at = Date.now();
     const r = col.getBoundingClientRect(), min = Math.max(0, Math.min(23 * 60 + 30, +col.dataset.h0 * 60 + Math.floor((y - r.top) / PXH * 2) * 30));
     const gh = document.createElement('i'); gh.className = 'wghost'; gh.style.top = (min / 60 - +col.dataset.h0) * PXH + 'px'; gh.style.height = PXH + 'px'; col.appendChild(gh);
     try { navigator.vibrate && navigator.vibrate(12); } catch { /* */ }
-    UI.adT = hmOf(min); setTimeout(() => { addDaySheet(col.dataset.d, ''); gh.remove(); }, 120);
+    UI.adT = hmOf(min); if (held) topTap.lp = 1; setTimeout(() => { addDaySheet(col.dataset.d, ''); gh.remove(); }, 120);
   };
-  g.addEventListener('pointerdown', (e) => { if (e.button > 0) return; const col = e.target.closest('.wg-col'); if (!col || e.target.closest('.wev')) return; sx = e.clientX; sy = e.clientY; clearTimeout(tm); tm = setTimeout(() => { tm = null; go(col, sy); }, 520); });
+  g.addEventListener('pointerdown', (e) => { if (e.button > 0) return; const col = e.target.closest('.wg-col'); if (!col || e.target.closest('.wev')) return; sx = e.clientX; sy = e.clientY; clearTimeout(tm); tm = setTimeout(() => { tm = null; go(col, sy, 1); }, 520); });
   g.addEventListener('pointermove', (e) => { if (tm && (Math.abs(e.clientX - sx) > 10 || Math.abs(e.clientY - sy) > 10)) { clearTimeout(tm); tm = null; } });
   ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => g.addEventListener(ev, () => { clearTimeout(tm); tm = null; }));
   g.addEventListener('contextmenu', (e) => { const col = e.target.closest('.wg-col'); if (!col || e.target.closest('.wev')) return; e.preventDefault(); clearTimeout(tm); tm = null; go(col, e.clientY); });
@@ -745,6 +779,11 @@ function viewCal() {
     '<button class="ic" data-act="addDay" data-d="' + (cv === 'day' ? d : d) + '" title="Thêm vào ngày này">' + I.plus + '</button>';
   const top = (UI.cpop ? calDrop() : '') + mkStrip() + banners();
   if (!live('students').length) return { title, lead, right, body: top + '<div class="empty">Chưa có học viên.<br><br><button class="btn pri" data-act="editStu">Thêm học viên đầu tiên</button></div>', after2: wireCal };
+  const b = calBody(cv, d, t);
+  return { title, lead, right, body: top + '<div id="calsw" class="calsw"><div class="cstrk" id="cstrk">' + b + '</div></div>', after2: wireCal, cls: 'calsc' };
+}
+/* what the calendar shows for one week / day / month (also drawn beside it while swiping) */
+function calBody(cv, d, t) {
   let b = '';
   if (cv === 'month') {
     const first = d.slice(0, 8) + '01', g0 = mondayOf(first), m = dOf(first).getMonth();
@@ -762,7 +801,12 @@ function viewCal() {
     const mon = mondayOf(d), days = []; for (let i = 0; i < 7; i++) days.push(addDays(mon, i));
     b += weekGrid(days, t) + todayLine(t) + '<div class="sub hint">Bấm số ngày để xem danh sách ngày đó. Giữ lâu chỗ trống để thêm buổi lẻ hoặc học bù.</div>';
   }
-  return { title, lead, right, body: top + '<div id="calsw" class="calsw">' + b + '</div>', after2: wireCal, cls: 'calsc' };
+  return b;
+}
+/* the date one step (week / day / month) before or after d */
+function calStep(cv, d, n) {
+  if (cv === 'month') { const ym = ymAdd(d.slice(0, 7), n); return ym === today().slice(0, 7) ? today() : ym + '-01'; }
+  return addDays(d, cv === 'day' ? n : 7 * n);
 }
 
 /* ---------- Điểm danh ---------- */
@@ -1250,8 +1294,7 @@ const ACT = {
   cmove: (d) => {
     const n = +d.n, cv = UI.cv; UI.cpop = false;
     if (!n) { UI.cd = today(); UI.tgo = 1; }
-    else if (cv === 'month') { const ym = ymAdd(UI.cd.slice(0, 7), n); UI.cd = ym === today().slice(0, 7) ? today() : ym + '-01'; }
-    else UI.cd = addDays(UI.cd, cv === 'day' ? n : 7 * n);
+    else UI.cd = calStep(cv, UI.cd, n);
     UI.slide = n; rerender();
   },
   calPick: () => { UI.cpop = !UI.cpop; UI.pm = UI.cd.slice(0, 7); render(); const sc = $('#scroll'); if (sc && UI.cpop) sc.scrollTop = 0; },
@@ -1466,7 +1509,24 @@ const ACT = {
 };
 function refreshSheet() { closeSheet(false); }
 
+/* top bar (đợt 9): a finger tap acts on lift-off, so a tap that the browser keeps for itself
+   (e.g. to stop the page still coasting after a scroll) is not lost; the click that follows is skipped */
+const topTap = { el: null, x: 0, y: 0, t: 0, at: 0 };
+document.addEventListener('pointerdown', (e) => { topTap.el = e.pointerType !== 'mouse' && e.isPrimary && e.button <= 0 ? e.target.closest('.top [data-act]') : null; topTap.x = e.clientX; topTap.y = e.clientY; topTap.t = Date.now(); }, true);
+document.addEventListener('pointerup', (e) => {
+  const el = topTap.el; topTap.el = null;
+  if (!el || !el.isConnected || el.disabled || e.target.closest('.top [data-act]') !== el || Math.abs(e.clientX - topTap.x) > 12 || Math.abs(e.clientY - topTap.y) > 12 || Date.now() - topTap.t > 700) return;
+  const f = ACT[el.dataset.act]; if (!f) return;
+  topTap.at = Date.now(); if (closePopFor(el)) return; f(el.dataset, el);
+}, true);
+document.addEventListener('pointercancel', () => { topTap.el = null; }, true);
+// lifting the finger after a long-press on the week grid: the click it may bring would land on the sheet that just opened
+document.addEventListener('pointerup', () => { if (topTap.lp) { topTap.lp = 0; topTap.at = Date.now(); } }, true);
+// a tap outside an open pop menu closes it (the click that would do so is skipped)
+function closePopFor(el) { const pop = $('#pop'); if (pop && !pop.contains(el) && Date.now() - (openPop.at || 0) > 50) { closePop(); return true; } return false; }
 document.addEventListener('click', (e) => {
+  // the browser aims that click at whatever is under the finger now (maybe the sheet just opened), so skip it wherever it lands
+  if (Date.now() - topTap.at < 450) { topTap.at = 0; e.preventDefault(); e.stopPropagation(); return; }
   const pop = $('#pop'); if (pop && !pop.contains(e.target) && Date.now() - (openPop.at || 0) > 50) { closePop(); if (!e.target.closest('[data-act="absMenu"]')) { e.preventDefault(); return; } }
   if (e.target.id === 'sheet') return closeSheet(true);
   if (e.target.closest('a[href]')) return; // call / Zalo / maps links open by themselves
