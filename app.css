@@ -1,4 +1,4 @@
-/* App Dạy đàn — đợt 3: clean light theme (dark follows the device), thin line icons, colour per môn. One stylesheet for web, Android and PC. */
+/* App Dạy đàn — đợt 3 (+ đợt 5: Lịch gộp Điểm danh, Tiền, học thử, nơi dạy): clean light theme (dark follows the device), thin line icons, colour per môn. One stylesheet for web, Android and PC. */
 :root{
   --bg:#f6f7f9;--card:#fff;--ink:#1b2130;--sub:#6b7282;--line:#e6e8ee;--soft:#f0f2f6;
   --acc:#2f6fe0;--acc2:#e9f0fd;
@@ -392,3 +392,79 @@ button.at{padding:5px 9px;font-size:13px;border-radius:8px}
 .av.xs{width:15px;height:15px;border-radius:50%;background:var(--m);color:#fff;font-size:9px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
 .dm.ai{margin:8px 12px 8px 46px}
 .kv .nsy{font-size:inherit}
+
+/* ---------- đợt 5 ---------- */
+:root{--org:#e07a10;--orgb:#fff1e0}
+@media (prefers-color-scheme:dark){:root{--org:#f5a04a;--orgb:#3a2814}}
+.badge.org{background:var(--org)}
+.tg.org{background:var(--orgb);color:var(--org)}.tg.red{background:var(--badb);color:var(--bad)}.tg.try{background:#efe6fb;color:#7a3fc4}
+@media (prefers-color-scheme:dark){.tg.try{background:#2e2340;color:#c7a4f5}}
+.red{color:var(--bad)}
+/* orange make-up strip on top of Lịch */
+.ostrip{display:flex;align-items:center;gap:6px;width:100%;background:var(--orgb);color:var(--org);border-radius:11px;padding:9px 12px;margin:0 0 8px;font-weight:600;font-size:14px}
+.ostrip b{font-size:16px}
+.banner.ovr .grow{min-width:150px}.banner.ovr .btn{margin-left:0}
+/* week strip that opens into the month */
+.strip2{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:4px 4px 0;margin:4px 0 12px;touch-action:none;user-select:none}
+.strip2.exp{touch-action:pan-y}.strip2.exp .shd,.strip2.exp .sgrab{touch-action:none}
+.shd{display:grid;grid-template-columns:40px 1fr 40px;align-items:center}
+.smid{display:flex;align-items:center;justify-content:center;gap:10px}.smid b{font-size:15.5px}
+.tdb.inv{visibility:hidden}
+.sw{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
+.strip2 .mh{padding:2px 0}
+.strip2 .sd{padding:3px 0 2px}
+.strip2.exp .sd b{width:32px;height:32px;line-height:32px;font-size:15px}
+.sd.out{opacity:.4}
+.sdots{display:flex;gap:3px;justify-content:center;height:7px;align-items:center}.sdots i{width:6px;height:6px;border-radius:50%}
+.sgrab{display:flex;justify-content:center;width:100%;padding:6px 0 7px}.sgrab i{width:38px;height:4px;border-radius:3px;background:var(--line)}
+.sgrab:hover i{background:var(--sub)}
+/* Học viên */
+.sc{cursor:pointer}
+.sc .tgs{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}.sc .tgs .tg{margin:0}
+.cbtn{color:var(--acc);text-decoration:none}.cbtn svg{width:17px;height:17px}.cbtn.zl b{font-size:11px;font-weight:700;letter-spacing:-.2px}
+.ac .nm .tg{font-size:11.5px;vertical-align:3px}
+.fc.st.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.cnt0{font-style:normal;background:var(--bad);color:#fff;border-radius:9px;padding:0 6px;font-size:11px;margin-left:2px}
+.fc.on .cnt0{background:#fff;color:var(--acc)}
+.fc.add{color:var(--acc);border-style:dashed}.fc.add svg{width:15px;height:15px}
+.mksec{background:var(--orgb);border-radius:var(--r);padding:8px 10px 4px;margin:0 0 12px}
+.mkh{font-weight:650;color:var(--org);margin:2px 2px 4px}.mkh .tg{margin-left:4px}
+.mkr{display:flex;align-items:center;gap:10px;width:100%;background:var(--card);border-radius:11px;padding:9px 10px 9px 0;margin:0 0 6px;overflow:hidden}
+.mkr .bar{align-self:stretch;width:4px;background:var(--m);margin:-9px 0}
+.mkr .grow{display:flex;flex-direction:column}.mkr b{font-size:15.5px}.mkr small{color:var(--sub);font-size:12.5px}
+.mkr.done{opacity:.65}
+/* học phí */
+.pks{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:0 12px}
+.li.pk{flex-direction:row;align-items:center;gap:8px}.li.pk:last-child{border-bottom:0}
+.li.pk .grow{display:flex;flex-direction:column;text-align:left}
+.pst{font-size:12.5px;font-weight:600;border-radius:7px;padding:2px 8px;white-space:nowrap}
+.pst.ok{background:var(--okb);color:var(--ok)}.pst.bad{background:var(--badb);color:var(--bad)}
+.trybox{border-color:#cdb4f0}
+.ch2.dim{opacity:.45;cursor:default}.ch2.dim:hover{border-color:var(--line)}
+.obub{font-style:normal;background:var(--org);color:#fff;border-radius:10px;padding:0 7px;font-size:12px;margin-left:6px;vertical-align:2px}
+.slots2{display:flex;flex-wrap:wrap;gap:6px}.slots2 .btn{padding:7px 10px}.slots2 small{color:var(--sub);font-weight:400}
+.btn.try{color:#7a3fc4;border-color:#cdb4f0;margin-top:0}
+.card.inl{margin:8px 0;background:var(--soft)}
+/* Tiền */
+.moneyp{max-width:720px}
+.mh2{display:flex;align-items:baseline;gap:10px;margin:18px 2px 8px}.mh2 h2{margin:0;font-size:17px}
+.moneyp>.mh2:first-child{margin-top:4px}
+.okc{color:var(--ok);background:var(--okb);border-color:transparent}
+.mrow{display:flex;align-items:center;gap:10px;width:100%;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:11px 12px 11px 0;margin:7px 0;overflow:hidden}
+.mrow .bar{align-self:stretch;width:5px;background:var(--m);margin:-11px 0;border-radius:0 4px 4px 0}
+.mrow .grow{display:flex;flex-direction:column}.mrow b{font-size:16px}.mrow small{color:var(--sub);font-size:12.5px}
+.mrow .amt{font-weight:700;font-size:15.5px;white-space:nowrap}
+.mrow.ctr{--m:var(--org)}.mrow.ctr .amt{color:var(--org)}
+.mrow.ctr.over{--m:var(--bad);border-color:color-mix(in srgb,var(--bad) 35%,var(--line))}.mrow.ctr.over .amt,.mrow.ctr.over small{color:var(--bad)}
+.mrow.soon{--m:var(--org);padding:8px 12px 8px 0}.mrow.soon .bar{margin:-8px 0}
+.nh{color:var(--org);margin-top:14px}
+.mcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px}
+@media (max-width:420px){.mc2{padding:9px 10px}.mc2 b{font-size:16.5px}}
+.mc2{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;display:flex;flex-direction:column}
+.mc2 small{color:var(--sub);font-size:12.5px}.mc2 b{font-size:19px;font-weight:700}
+.mc2.tot{background:var(--acc2);border-color:transparent}.mc2.tot b{color:var(--acc)}
+.clist{padding:4px 14px}.cl{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}.cl:last-child{border-bottom:0}
+.cl .grow{display:flex;flex-direction:column}.cl small{color:var(--sub);font-size:12.5px}
+.stats .kv b{display:flex;align-items:center;gap:8px;justify-content:flex-end}
+.dl{font-style:normal;font-size:11.5px;font-weight:600;color:var(--sub);background:var(--soft);border-radius:6px;padding:0 6px}
+.dl.up{color:var(--ok);background:var(--okb)}.dl.dn{color:var(--bad);background:var(--badb)}
