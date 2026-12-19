@@ -1,4 +1,6 @@
-/* App dạy đàn — đợt 6 (19/12/2026): học phí có dấu chấm, Đóng sau chưa học xong là nhãn xám, học viên trung tâm theo tháng,
+/* App dạy đàn — đợt 8 (20/12/2026): vuốt lịch tháng thả xuống để đổi tháng, nút thanh trên to hơn, về hôm nay thì cuộn tới giờ hiện tại,
+ * Tiền gọn lại (thẻ tháng to, Chưa thu chỉ hiện khi có, trung tâm có thanh tiến độ, Thống kê gập lại).
+ * Đợt 6 (19/12/2026): học phí có dấu chấm, Đóng sau chưa học xong là nhãn xám, học viên trung tâm theo tháng,
  * bấm ngày trên lịch học viên để sửa buổi, tag trung tâm trên Lịch, Tiền: giờ dạy theo lịch + lương dự kiến.
  * Đợt 5 (19/12/2026): Lịch gộp Điểm danh, tab Tiền (Chưa thu, tháng này, Thống kê), học phí đã/chưa đóng,
  * Đóng trước / Đóng sau, học thử, nơi dạy (trung tâm trả lương theo giờ), Ngưng học, nhắc học bù bằng dải cam.
@@ -11,7 +13,7 @@
  * Hooks for later rounds: chat / @Gemini / Firebase (đợt 2), Android widget + "Dạy đàn" Google Calendar (đợt 3). */
 'use strict';
 (function () {
-const VER = '7.0';
+const VER = '8.0';
 const SCOPE = 'https://www.googleapis.com/auth/drive';
 const COLS = ['students', 'packs', 'att', 'extra', 'songs', 'notes', 'tabs', 'set', 'cmts', 'centers', 'pays'];
 const WD = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -347,8 +349,8 @@ function payNudges() {
     if (s.off || s.trial || centerOf(s)) continue;
     const ps = packsOf(s.id); if (!ps.length) continue;
     const left = counts(s.id).left;
-    if (payModeOf(s) === 'pre') { if (left <= lim && !ps.some((x) => !isPaid(x.p))) out.push({ s, left, txt: left > 0 ? 'Còn ' + left + ' buổi · nhắc đóng gói tiếp theo' : 'Hết buổi · nhắc đóng gói tiếp theo' }); }
-    else { const cur = ps.find((x) => x.left > 0), w = waitPack(s); if (w) out.push({ s, left: w.left, wait: 1, txt: waitTxt(w) + (w.left <= lim ? ' · còn ' + w.left + ' buổi, sắp đến lúc đóng' : '') }); else if (!cur && left <= 0 && ps.every((x) => isPaid(x.p))) out.push({ s, left, txt: 'Hết gói · thêm gói mới' }); }
+    if (payModeOf(s) === 'pre') { if (left <= lim && !ps.some((x) => !isPaid(x.p))) out.push({ s, left, near: 1, sh: left > 0 ? 'còn ' + left + ' buổi' : 'hết buổi', txt: left > 0 ? 'Còn ' + left + ' buổi · nhắc đóng gói tiếp theo' : 'Hết buổi · nhắc đóng gói tiếp theo' }); }
+    else { const cur = ps.find((x) => x.left > 0), w = waitPack(s); if (w) out.push({ s, left: w.left, wait: 1, near: w.left <= lim, sh: w.used + '/' + w.n + ' buổi', txt: waitTxt(w) + (w.left <= lim ? ' · còn ' + w.left + ' buổi, sắp đến lúc đóng' : '') }); else if (!cur && left <= 0 && ps.every((x) => isPaid(x.p))) out.push({ s, left, near: 1, sh: 'hết gói', txt: 'Hết gói · thêm gói mới' }); }
   }
   return out.sort((a, b) => a.left - b.left);
 }
@@ -512,7 +514,7 @@ function migrate() {
 }
 
 /* ---------- UI state ---------- */
-const UI = { page: startPage(), sid: '', hist: [], cv: startKey().startsWith('cal:') ? startKey().split(':')[1] : (localStorage.getItem('dd.cv') || 'week'), cd: today(), cpop: false, pm: '', adT: '', slide: 0, sf: 'on', mm: today().slice(0, 7), mon: 'all', sort: localStorage.getItem('dd.sort') || 'az', sq: '', ntab: 'all', nq: '', scv: 'month', scd: today(), ly: {}, wide: false };
+const UI = { page: startPage(), sid: '', hist: [], cv: startKey().startsWith('cal:') ? startKey().split(':')[1] : (localStorage.getItem('dd.cv') || 'week'), cd: today(), cpop: false, pm: '', adT: '', slide: 0, sf: 'on', mm: today().slice(0, 7), mon: 'all', sort: localStorage.getItem('dd.sort') || 'az', sq: '', ntab: 'all', nq: '', scv: 'month', scd: today(), ly: {}, wide: false, mst: !!localStorage.getItem('dd.mst'), tgo: 0 };
 
 /* ---------- shell ---------- */
 function render() {
@@ -630,23 +632,79 @@ function daySheet(ds) {
   openSheet(hd((ds === today() ? 'Hôm nay · ' : '') + fullDate(ds)) + dayList(ds, 1), null, 'daysh');
   if (keep) $('#sheet .in').scrollTop = keep;
 }
-/* title tap: mini month with coloured dots + month chips; tap a day → go there and fold up */
-function calDrop() {
-  const t = today(), pm = UI.pm || UI.cd.slice(0, 7), first = pm + '-01', g0 = mondayOf(first), m = dOf(first).getMonth();
-  let chips = '';
-  for (let k = -6; k <= 12; k++) {
-    const ym = ymAdd(t.slice(0, 7), k);
-    if (ym.slice(5) === '01' || k === -6) chips += '<span class="yr">' + ym.slice(0, 4) + '</span>';
-    chips += '<button class="fc' + (ym === pm ? ' on' : '') + '" data-act="cpm" data-m="' + ym + '">tháng ' + (+ym.slice(5)) + '</button>';
-  }
-  let g = '<div class="mh">' + ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((x) => '<span>' + x + '</span>').join('') + '</div><div class="dg">';
+/* title tap: mini month with coloured dots + month chips; tap a day → go there and fold up.
+   Đợt 8: the mini month sits on a 3-panel track (last / this / next month) that follows the finger;
+   let go past a quarter of the width (or flick) and it slides on, the chips and the week grid below follow. */
+function miniMonth(pm) {
+  const t = today(), first = pm + '-01', g0 = mondayOf(first), m = dOf(first).getMonth();
+  let g = '<div class="mm"><div class="mh">' + ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((x) => '<span>' + x + '</span>').join('') + '</div><div class="dg">';
   for (let i = 0; i < 42; i++) {
     const ds = addDays(g0, i); if (i === 35 && dOf(ds).getMonth() !== m) break;
     const os = occsOn(ds).filter((o) => stOf(o) !== 'cancel');
     const inWk = UI.cv === 'week' ? mondayOf(ds) === mondayOf(UI.cd) : UI.cv === 'day' ? ds === UI.cd : false;
     g += '<button class="dc' + (dOf(ds).getMonth() !== m ? ' out' : '') + (ds === t ? ' today' : '') + (inWk ? ' inwk' : '') + '" data-act="cdrop" data-d="' + ds + '"><b>' + dOf(ds).getDate() + '</b><span class="sdots">' + os.slice(0, 4).map((o) => '<i style="background:' + MON[monOf(stu(o.sid))].c + '"></i>').join('') + '</span></button>';
   }
-  return '<div class="cdrop" id="cdrop"><div class="mchips" id="mchips">' + chips + '</div>' + g + '</div></div>';
+  return g + '</div></div>';
+}
+function calDrop() {
+  const t = today(), pm = UI.pm || UI.cd.slice(0, 7);
+  let chips = '';
+  for (let k = -6; k <= 12; k++) {
+    const ym = ymAdd(t.slice(0, 7), k);
+    if (ym.slice(5) === '01' || k === -6) chips += '<span class="yr">' + ym.slice(0, 4) + '</span>';
+    chips += '<button class="fc' + (ym === pm ? ' on' : '') + '" data-act="cpm" data-m="' + ym + '">tháng ' + (+ym.slice(5)) + '</button>';
+  }
+  return '<div class="cdrop" id="cdrop"><div class="mchips" id="mchips">' + chips + '</div><div class="mmwin" id="mmwin"><div class="mmtrack" id="mmtrack">' + miniMonth(ymAdd(pm, -1)) + miniMonth(pm) + miniMonth(ymAdd(pm, 1)) + '</div></div></div>';
+}
+/* the shown month changed (swipe or chip): the week grid / day / month view below follows it */
+function calMonth(ym) {
+  UI.pm = ym;
+  UI.cd = ym === today().slice(0, 7) ? today() : ym + '-01';
+}
+function wireDrop() {
+  const win = $('#mmwin'), tr = $('#mmtrack'); if (!win || !tr) return;
+  let x0 = null, y0 = 0, t0 = 0, dx = 0, mode = '', W = 0, pid = null;
+  const ms = tr.children, hOf = (i) => (ms[i] ? ms[i].offsetHeight : 0), hM = hOf(1);
+  win.style.height = hM + 'px'; // the window is as tall as the shown month (5 or 6 rows), not the tallest of the three
+  const set = (x, anim) => {
+    tr.style.transition = win.style.transition = anim ? 'transform .22s ease-out, height .22s ease-out' : 'none';
+    tr.style.transform = 'translateX(calc(-33.3333% + ' + x + 'px))';
+    win.style.height = Math.round(hM + ((x < 0 ? hOf(2) : hOf(0)) - hM) * Math.min(1, Math.abs(x) / (W || 300))) + 'px';
+  };
+  win.addEventListener('pointerdown', (e) => { if (e.button > 0 || wireDrop.busy) return; x0 = e.clientX; y0 = e.clientY; t0 = Date.now(); dx = 0; mode = ''; W = win.clientWidth || 300; pid = e.pointerId; });
+  win.addEventListener('pointermove', (e) => {
+    if (x0 == null || e.pointerId !== pid) return;
+    const mx = e.clientX - x0, my = e.clientY - y0;
+    if (!mode) { if (Math.abs(mx) > 8 && Math.abs(mx) > Math.abs(my)) { mode = 'h'; try { win.setPointerCapture(pid); } catch { /* */ } } else if (Math.abs(my) > 10) { mode = 'v'; x0 = null; return; } else return; }
+    dx = Math.max(-W, Math.min(W, mx)); set(dx);
+  });
+  const end = (e) => {
+    if (x0 == null || (e && e.pointerId !== pid)) return;
+    x0 = null;
+    if (mode !== 'h') return;
+    wireDrop.drag = Date.now();
+    const fast = Math.abs(dx) > 30 && Date.now() - t0 < 300, n = Math.abs(dx) > W * 0.25 || fast ? (dx < 0 ? 1 : -1) : 0;
+    set(n ? -n * W : 0, true);
+    if (!n) return;
+    wireDrop.busy = 1;
+    setTimeout(() => { wireDrop.busy = 0; calMonth(ymAdd(UI.pm || UI.cd.slice(0, 7), n)); rerender(); }, 230);
+  };
+  win.addEventListener('pointerup', end); win.addEventListener('pointercancel', end);
+  // a drag is not a tap on the day under the finger
+  win.addEventListener('click', (e) => { if (Date.now() - (wireDrop.drag || 0) < 350) { e.stopPropagation(); e.preventDefault(); } }, true);
+}
+/* today button (đợt 8): scroll the grid to the current hour and light up today's column for a moment */
+function todayFlash() {
+  if (!UI.tgo) return; UI.tgo = 0;
+  const sc = $('#scroll'); if (!sc) return;
+  const col = $('.wg-col.today'), day = $('.wg-day.today'), cell = $('.mc.today');
+  [col, day, cell].forEach((el) => { if (el) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); } });
+  if (col) {
+    const now = col.querySelector('.now'), hd = $('.wg-hd'), off = (hd ? hd.offsetHeight : 0) + 12;
+    const y = now ? now.getBoundingClientRect().top : col.getBoundingClientRect().top + 0;
+    const target = sc.scrollTop + y - sc.getBoundingClientRect().top - (now ? sc.clientHeight / 3 : off);
+    sc.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
+  } else sc.scrollTo({ top: 0, behavior: 'smooth' });
 }
 /* ← / → swipe on the calendar changes week / day / month */
 function wireCal() {
@@ -657,7 +715,8 @@ function wireCal() {
     el.addEventListener('touchend', (e) => { if (x0 == null) return; const p = e.changedTouches[0], dx = p.clientX - x0, dy = p.clientY - y0; x0 = null; if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.6 && Date.now() - t0 < 800) ACT.cmove({ n: dx < 0 ? 1 : -1 }); }, { passive: true });
     if (UI.slide) { el.classList.add(UI.slide > 0 ? 'sl-l' : 'sl-r'); UI.slide = 0; }
   }
-  const ch = $('#mchips .on'); if (ch) ch.scrollIntoView({ block: 'nearest', inline: 'center' });
+  const ch = $('#mchips .on'); if (ch) { const box = $('#mchips'); box.scrollLeft = ch.offsetLeft - (box.clientWidth - ch.offsetWidth) / 2; }
+  wireDrop(); todayFlash();
   // long-press (or right-click) an empty slot → add a buổi lẻ / học bù at that time
   const g = $('#wgrid'); if (!g) return;
   let tm = null, sx = 0, sy = 0;
@@ -846,29 +905,42 @@ function monthStats(ym) {
 }
 function viewMoney() {
   const t = today(), ym = t.slice(0, 7), op = owedParents(), oc = owedCenters(), nud = payNudges(), tot = op.reduce((n, x) => n + x.amt, 0) + oc.reduce((n, x) => n + x.w.amt, 0);
-  let b = '<div class="mh2"><h2>Chưa thu</h2>' + (op.length + oc.length ? '<span class="sub">' + (op.length + oc.length) + ' khoản' + (tot ? ' · ' + money(tot) : '') + '</span>' : '') + '</div>';
-  if (!op.length && !oc.length) b += '<div class="card okc">Không có khoản nào chưa thu.</div>';
-  b += op.map((x) => '<button class="mrow" data-act="owedP" data-id="' + x.p.id + '" style="--m:' + MON[monOf(x.s)].c + '"><span class="bar"></span><span class="grow"><b>' + esc(x.s.name) + '</b><small>Gói ' + esc(x.p.n) + ' buổi · ' + (payModeOf(x.s) === 'pre' ? 'đóng trước' : 'học xong gói') + ' · ' + sinceTxt(x.since) + '</small></span><span class="amt">' + (x.amt ? money(x.amt) : 'chưa ghi số tiền') + '</span></button>').join('');
-  b += oc.map((x) => '<button class="mrow ctr' + (x.over ? ' over' : '') + '" data-act="owedC" data-id="' + x.c.id + '" data-m="' + x.ym + '"><span class="bar"></span><span class="grow"><b>' + esc(x.c.name) + '</b><small>Lương ' + ymName(x.ym) + ' · ' + fmtH(x.w.h) + ' · ' + (x.over ? 'quá ngày trả ' + dm(x.due) : 'hôm nay là ngày trả') + '</small></span><span class="amt">' + money(x.w.amt) + '</span></button>').join('');
-  if (nud.length) b += '<h3 class="nh">Sắp đến kỳ đóng</h3>' + nud.map((x) => '<button class="mrow soon' + (x.wait ? ' wait' : '') + '" data-act="openStu" data-id="' + x.s.id + '" style="--m:' + MON[monOf(x.s)].c + '"><span class="bar"></span><span class="grow"><b>' + esc(x.s.name) + '</b><small>' + esc(x.txt) + '</small></span></button>').join('');
-  // this month
-  const cs = live('centers'), prev = ymAdd(ym, -1);
-  const cdue = cs.map((c) => ({ c, w: centerWork(c.id, prev), rec: payRec(c.id, prev), due: payDay(c, prev) })).filter((x) => x.w.n || x.rec);
-  const priv = privIncome(ym), ctr = cdue.reduce((n, x) => n + (x.rec ? num(x.rec.amt) || x.w.amt : x.w.amt), 0);
-  b += '<div class="mh2"><h2>Tháng ' + (+ym.slice(5)) + '</h2></div><div class="mcards"><div class="mc2"><small>Học phí đã thu</small><b>' + money(priv || '0') + '</b></div>' + (cs.length ? '<div class="mc2"><small>Lương trung tâm</small><b>' + money(ctr || '0') + '</b></div>' : '') + '<div class="mc2 tot"><small>Tổng</small><b>' + money(priv + ctr || '0') + '</b></div></div>';
-  if (cs.length) {
-    b += '<div class="card clist">' + cs.map((c) => {
-      const x = cdue.find((z) => z.c.id === c.id), now = centerPlan(c.id, ym);
-      return '<div class="cl"><div class="grow"><b>' + esc(c.name) + '</b><small>' + (x ? 'Lương ' + ymName(prev) + ': ' + fmtH(x.w.h) + ' × ' + money(c.rate || 0) + ' = ' + money(x.w.amt || '0') + ' · trả ' + dm(x.due) : 'Tháng trước chưa có buổi nào') + '</small><small>' + ymName(ym).replace(/^t/, 'T') + ' · đã dạy ' + fmtH(now.dh) + ' / theo lịch ' + fmtH(now.ph) + '</small><small>Dự kiến cả tháng ≈ <b class="proj">' + money(now.proj || '0') + '</b> · trả ' + dm(payDay(c, ym)) + '</small></div>' +
-        (x ? (x.rec ? '<button class="pst ok" data-act="owedC" data-id="' + c.id + '" data-m="' + prev + '">Đã nhận ' + dm(x.rec.rec) + '</button>' : '<button class="btn sm' + (t > x.due ? ' bad' : '') + '" data-act="owedC" data-id="' + c.id + '" data-m="' + prev + '">Đã nhận lương</button>') : '') + '</div>';
-    }).join('') + (cs.length > 1 ? '<div class="cl tot"><div class="grow"><small>Lương trung tâm dự kiến ' + ymName(ym) + ' (trả tháng sau)</small></div><b>' + money(cs.reduce((n, c) => n + centerPlan(c.id, ym).proj, 0) || '0') + '</b></div>' : '') + '</div>';
+  const cs = live('centers'), prev = ymAdd(ym, -1), plan = {}; cs.forEach((c) => (plan[c.id] = centerPlan(c.id, ym)));
+  // đợt 8: one big card on top. Dự kiến = học phí đã thu tháng này + học phí chưa thu + lương trung tâm dự kiến (giờ dạy tháng này, trả tháng sau)
+  const priv = privIncome(ym), owedP = op.reduce((n, x) => n + x.amt, 0), ctrP = cs.reduce((n, c) => n + plan[c.id].proj, 0), wait = owedP + ctrP;
+  let b = '<div class="mbig"><small>Tháng ' + (+ym.slice(5)) + ' · dự kiến cả tháng</small><b>' + money(priv + wait || '0') + '</b><span>Đã thu ' + money(priv || '0') + ' · còn chờ ' + money(wait || '0') + '</span>' +
+    (cs.length ? '<span class="bk">Học phí ' + money(priv + owedP || '0') + ' · Lương trung tâm ≈ ' + money(ctrP || '0') + '</span>' : '') + '</div>';
+  // Chưa thu: only when something is owed
+  if (op.length || oc.length) {
+    b += '<div class="mh2"><h2>Chưa thu</h2><span class="sub">' + (op.length + oc.length) + ' khoản' + (tot ? ' · ' + money(tot) : '') + '</span></div>';
+    b += op.map((x) => '<button class="mrow" data-act="owedP" data-id="' + x.p.id + '" style="--m:' + MON[monOf(x.s)].c + '"><span class="bar"></span><span class="grow"><b>' + esc(x.s.name) + '</b><small>Gói ' + esc(x.p.n) + ' buổi · ' + (payModeOf(x.s) === 'pre' ? 'đóng trước' : 'học xong gói') + ' · ' + sinceTxt(x.since) + '</small></span><span class="amt">' + (x.amt ? money(x.amt) : 'chưa ghi số tiền') + '</span></button>').join('');
+    b += oc.map((x) => '<button class="mrow ctr' + (x.over ? ' over' : '') + '" data-act="owedC" data-id="' + x.c.id + '" data-m="' + x.ym + '"><span class="bar"></span><span class="grow"><b>' + esc(x.c.name) + '</b><small>Lương ' + ymName(x.ym) + ' · ' + fmtH(x.w.h) + ' · ' + (x.over ? 'quá ngày trả ' + dm(x.due) : 'hôm nay là ngày trả') + '</small></span><span class="amt">' + money(x.w.amt) + '</span></button>').join('');
   }
-  // Thống kê
-  const m = UI.mm || ym, a = monthStats(m), pv = monthStats(ymAdd(m, -1));
-  const dl = (k, money0) => { const d = a[k] - pv[k]; if (!d) return '<i class="dl">=</i>'; return '<i class="dl ' + (d > 0 ? 'up' : 'dn') + '">' + (d > 0 ? '+' : '−') + (money0 ? money(Math.abs(d)) : Math.abs(d)) + '</i>'; };
-  const st = (lbl, k, mon) => '<div class="kv"><span>' + lbl + '</span><b>' + (mon ? money(a[k] || '0') : a[k]) + dl(k, mon) + '</b></div>';
-  b += '<div class="mh2"><h2>Thống kê</h2></div><div class="dnav"><button class="ic" data-act="mmove" data-n="-1">' + I.left + '</button><b>' + ymName(m).replace(/^t/, 'T') + '</b><button class="ic" data-act="mmove" data-n="1"' + (m >= ym ? ' disabled' : '') + '>' + I.right + '</button></div>' +
-    '<div class="kvs stats">' + st('Buổi đã dạy', 'taught') + '<div class="kv"><span>Giờ dạy</span><b>' + fmtH(a.min / 60) + '</b></div>' + st('Vắng có phép', 'ex') + st('Vắng không phép', 'ab') + st('Học viên đang học', 'active') + st('Học viên mới', 'nw') + st('Ngưng học', 'stop') + '<div class="kv"><span>Học thử</span><b>' + a.trials + (a.trials ? ' · ' + a.conv + ' đăng ký học' : '') + dl('conv') + '</b></div>' + st('Học phí đã thu', 'priv', 1) + (cs.length ? st('Lương trung tâm (giờ dạy tháng này)', 'ctr', 1) : '') + '</div><div class="sub">Số nhỏ bên cạnh: so với ' + ymName(ymAdd(m, -1)) + '.</div>';
+  // Sắp đến kỳ đóng: one short line per student
+  if (nud.length) b += '<div class="mh2"><h2>Sắp đến kỳ đóng</h2><span class="sub">' + nud.length + '</span></div><div class="card nlist">' + nud.map((x) => '<button class="nrow' + (x.near ? ' near' : '') + '" data-act="openStu" data-id="' + x.s.id + '" style="--m:' + MON[monOf(x.s)].c + '" title="' + esc(x.txt) + '"><i class="dot"></i><b>' + esc(x.s.name) + '</b><span>· ' + esc(x.sh) + '</span></button>').join('') + '</div>';
+  // Trung tâm: progress bar of hours taught vs scheduled, projected pay, pay day; last month's pay only when there is one
+  if (cs.length) {
+    b += '<div class="mh2"><h2>Trung tâm</h2></div>' + cs.map((c) => {
+      const w = centerWork(c.id, prev), rec = payRec(c.id, prev), x = w.n || rec ? { w, rec, due: payDay(c, prev) } : null, now = plan[c.id];
+      const pc = now.ph ? Math.min(100, Math.round(now.dh / now.ph * 100)) : 0;
+      return '<div class="card ccard"><div class="ch"><b>' + esc(c.name) + '</b><span class="proj">≈ ' + money(now.proj || '0') + '</span></div>' +
+        '<div class="pbar" role="progressbar" aria-valuenow="' + pc + '" aria-valuemin="0" aria-valuemax="100"><i style="width:' + pc + '%"></i></div>' +
+        '<small>' + ymName(ym).replace(/^t/, 'T') + ' · đã dạy ' + fmtH(now.dh).replace(' giờ', '') + ' / ' + fmtH(now.ph) + ' · trả ' + dm(payDay(c, ym)) + '</small>' +
+        (x ? '<div class="cprev"><small class="grow">Lương ' + ymName(prev) + ': ' + fmtH(x.w.h) + ' × ' + money(c.rate || 0) + ' = ' + money(x.w.amt || '0') + ' · trả ' + dm(x.due) + '</small>' +
+          (x.rec ? '<button class="pst ok" data-act="owedC" data-id="' + c.id + '" data-m="' + prev + '">Đã nhận ' + dm(x.rec.rec) + '</button>' : '<button class="btn sm' + (t > x.due ? ' bad' : '') + '" data-act="owedC" data-id="' + c.id + '" data-m="' + prev + '">Đã nhận lương</button>') + '</div>' : '') + '</div>';
+    }).join('') + (cs.length > 1 ? '<div class="sub ctot">Lương trung tâm dự kiến ' + ymName(ym) + ' (trả tháng sau): <b>' + money(ctrP || '0') + '</b></div>' : '');
+  }
+  // Thống kê: folded by default, tap to open; small tiles in 2 columns
+  const op2 = !!UI.mst;
+  b += '<button class="mh2 fold' + (op2 ? ' open' : '') + '" data-act="mstat" aria-expanded="' + op2 + '"><h2>Thống kê</h2><span class="grow"></span>' + I.down + '</button>';
+  if (op2) {
+    const m = UI.mm || ym, a = monthStats(m), pv = monthStats(ymAdd(m, -1));
+    const dl = (k, money0) => { const d = a[k] - pv[k]; if (!d) return '<i class="dl">=</i>'; return '<i class="dl ' + (d > 0 ? 'up' : 'dn') + '">' + (d > 0 ? '+' : '−') + (money0 ? money(Math.abs(d)) : Math.abs(d)) + '</i>'; };
+    const tile = (lbl, val, k, mon, wide) => '<div class="stile' + (wide ? ' w2' : '') + '"><small>' + lbl + '</small><span class="sv"><b>' + val + '</b>' + (k ? dl(k, mon) : '') + '</span></div>';
+    b += '<div class="dnav"><button class="ic" data-act="mmove" data-n="-1">' + I.left + '</button><b>' + ymName(m).replace(/^t/, 'T') + '</b><button class="ic" data-act="mmove" data-n="1"' + (m >= ym ? ' disabled' : '') + '>' + I.right + '</button></div>' +
+      '<div class="stiles">' + tile('Buổi đã dạy', a.taught, 'taught') + tile('Giờ dạy', fmtH(a.min / 60)) + tile('Vắng có phép', a.ex, 'ex') + tile('Vắng không phép', a.ab, 'ab') + tile('Đang học', a.active, 'active') + tile('Học viên mới', a.nw, 'nw') + tile('Ngưng học', a.stop, 'stop') + tile('Học thử', a.trials + (a.trials ? ' · ' + a.conv + ' đăng ký' : ''), 'conv') +
+      tile('Học phí đã thu', money(a.priv || '0'), 'priv', 1, !cs.length) + (cs.length ? tile('Lương trung tâm', money(a.ctr || '0'), 'ctr', 1) : '') + '</div><div class="sub">Số nhỏ: so với ' + ymName(ymAdd(m, -1)) + '. Lương trung tâm tính theo giờ dạy tháng đó.</div>';
+  }
   return { title: 'Tiền', body: '<div class="moneyp">' + b + '</div>' };
 }
 const fmtH = (h) => (Math.round(h * 10) / 10).toString().replace('.', ',') + ' giờ';
@@ -1177,13 +1249,13 @@ const ACT = {
   cvMenu: (d, el) => openPop(el, Object.keys(CV).map((k) => '<button class="' + (UI.cv === k ? 'on' : '') + '" data-act="cv" data-v="' + k + '">' + CV[k] + (UI.cv === k ? ' <b>✓</b>' : '') + '</button>').join('')),
   cmove: (d) => {
     const n = +d.n, cv = UI.cv; UI.cpop = false;
-    if (!n) UI.cd = today();
+    if (!n) { UI.cd = today(); UI.tgo = 1; }
     else if (cv === 'month') { const ym = ymAdd(UI.cd.slice(0, 7), n); UI.cd = ym === today().slice(0, 7) ? today() : ym + '-01'; }
     else UI.cd = addDays(UI.cd, cv === 'day' ? n : 7 * n);
     UI.slide = n; rerender();
   },
   calPick: () => { UI.cpop = !UI.cpop; UI.pm = UI.cd.slice(0, 7); render(); const sc = $('#scroll'); if (sc && UI.cpop) sc.scrollTop = 0; },
-  cpm: (d) => { UI.pm = d.m; rerender(); },
+  cpm: (d) => { calMonth(d.m); rerender(); },
   cdrop: (d) => { UI.cd = d.d; UI.cpop = false; render(); },
   cpick: (d) => { UI.cd = d.d; UI.cv = 'week'; localStorage.setItem('dd.cv', 'week'); render(); },
   daySheet: (d) => daySheet(d.d),
@@ -1291,6 +1363,7 @@ const ACT = {
   stuStop: (d) => { const s = stu(d.id); askYes('<h3>Ngưng học: ' + esc(s.name) + '?</h3><p class="sub">Ẩn khỏi lịch từ ngày mai. Các buổi đã học, gói học, nhận xét vẫn giữ. Xem lại ở Học viên → Ngưng học, bấm Học lại khi cần.</p>', 'Ngưng học', () => { put('students', Object.assign({}, s, { off: today() })); toast('Đã chuyển ' + s.name + ' sang Ngưng học'); }, 1); },
   stuBack: (d) => { const s = stu(d.id); const x = Object.assign({}, s, { off: '' }); if (x.trialRes === 'no') { delete x.trialRes; } put('students', x); if (sheetOpen()) closeSheet(false); toast(s.name + ' học lại'); rerender(); },
   sfF: (d) => { UI.sf = d.f; rerender(); },
+  mstat: () => { UI.mst = !UI.mst; localStorage.setItem('dd.mst', UI.mst ? '1' : ''); rerender(); },
   mmove: (d) => { UI.mm = ymAdd(UI.mm || today().slice(0, 7), +d.n); if (UI.mm > today().slice(0, 7)) UI.mm = today().slice(0, 7); rerender(); },
   owedP: (d) => {
     const p = get('packs', d.id), s = stu(p.sid), x = owedParents().find((z) => z.p.id === d.id);

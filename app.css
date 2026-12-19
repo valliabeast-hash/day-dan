@@ -564,3 +564,53 @@ button.sday:active{transform:scale(.94)}
 .wev.nar{padding:2px 2px}.wev.nar b{white-space:nowrap;font-size:11.5px}.wev.nar .wct{display:none}
 @media (max-width:440px){.wev{padding:2px 3px}.wev b{font-size:12px}.utabs button{font-size:13.5px;gap:4px}.utabs button i{padding:0 5px;font-size:11.5px}}
 .pane .utabs button{font-size:13.5px;gap:4px}.pane .utabs button i{padding:0 5px}
+
+/* ---------- đợt 8 ---------- */
+/* top bar: bigger tap areas (about a fingertip), same icon size */
+.top{gap:0}
+.top .ic{width:46px;height:48px;border-radius:12px;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.top .ic:active{background:var(--soft)}
+@media (min-width:600px){.top .ic{width:50px}}
+@media (max-width:370px){.top .ic{width:42px}}
+.top h1 .ttl{padding:8px 8px;touch-action:manipulation}
+/* today: light up today's column for a moment */
+@keyframes tflash{0%{background-color:color-mix(in srgb,var(--acc) 30%,transparent)}100%{background-color:color-mix(in srgb,var(--acc2) 55%,transparent)}}
+@keyframes tflash2{0%{background-color:color-mix(in srgb,var(--acc) 22%,transparent)}100%{background-color:transparent}}
+.wg-col.today.flash{animation:tflash 1.4s ease-out}
+.wg-day.today.flash,.mc.today.flash{animation:tflash2 1.4s ease-out}
+/* mini month in the title drop-down follows the finger */
+.mchips{position:relative}
+.mmwin{overflow:hidden;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.mmtrack{display:flex;width:300%;transform:translateX(-33.3333%);align-items:flex-start;will-change:transform}
+.mmtrack .mm{width:33.3333%;flex:none;padding:0 1px}
+/* Tiền */
+.mbig{background:var(--acc2);border-radius:calc(var(--r) + 4px);padding:14px 16px;display:flex;flex-direction:column;gap:2px;margin:4px 0 6px}
+.mbig small{color:var(--sub);font-size:13px}
+.mbig b{font-size:30px;font-weight:750;color:var(--acc);letter-spacing:-.4px;line-height:1.2}
+.mbig span{font-size:14px}
+.mbig .bk{font-size:12.5px;color:var(--sub)}
+.nlist{padding:2px 6px}
+.nrow{display:flex;align-items:center;gap:8px;width:100%;padding:10px 8px;border-bottom:1px solid var(--line);text-align:left;min-height:44px}
+.nrow:last-child{border-bottom:0}
+.nrow .dot{width:8px;height:8px;border-radius:50%;background:var(--m);flex:none}
+.nrow b{font-size:15.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nrow span{color:var(--sub);font-size:14px;white-space:nowrap}
+.nrow.near span{color:var(--org);font-weight:600}
+.ccard{padding:12px 14px;margin:8px 0;display:flex;flex-direction:column;gap:6px}
+.ccard .ch{display:flex;align-items:baseline;gap:10px}.ccard .ch b{flex:1;font-size:16px}
+.ccard .proj{font-weight:700;font-size:16px;color:var(--org);white-space:nowrap}
+.ccard small{color:var(--sub);font-size:12.5px}
+.pbar{height:8px;border-radius:5px;background:var(--soft);overflow:hidden}
+.pbar i{display:block;height:100%;background:var(--org);border-radius:5px;min-width:2px}
+.cprev{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);padding-top:8px;margin-top:2px}
+.ctot{margin:4px 2px 0}
+.mh2.fold{width:100%;text-align:left;padding:10px 2px;margin:14px 0 4px;border-top:1px solid var(--line);align-items:center}
+.mh2.fold svg{transition:transform .2s;color:var(--sub)}
+.mh2.fold.open svg{transform:rotate(180deg)}
+.stiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.stile{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:9px 12px;display:flex;flex-direction:column;position:relative;min-width:0}
+.stile.w2{grid-column:span 2}
+.stile small{color:var(--sub);font-size:12.5px}
+.stile b{font-size:18px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stile .sv{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}.stile .dl{flex:none}
+@media (min-width:700px){.stiles{grid-template-columns:repeat(3,1fr)}.stile.w2{grid-column:auto}}
