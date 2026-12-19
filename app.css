@@ -468,3 +468,15 @@ button.at{padding:5px 9px;font-size:13px;border-radius:8px}
 .stats .kv b{display:flex;align-items:center;gap:8px;justify-content:flex-end}
 .dl{font-style:normal;font-size:11.5px;font-weight:600;color:var(--sub);background:var(--soft);border-radius:6px;padding:0 6px}
 .dl.up{color:var(--ok);background:var(--okb)}.dl.dn{color:var(--bad);background:var(--badb)}
+/* đợt 6 */
+.tg.ctr{background:color-mix(in srgb,var(--org) 14%,transparent);color:var(--org)}
+.pst.wait{background:var(--soft);color:var(--sub);font-weight:550}
+.mrow.soon.wait{--m:var(--line)}.mrow.soon.wait b{color:var(--txt,inherit)}.mrow.soon.wait small{color:var(--sub)}
+button.sday{font:inherit;font-size:13.5px;color:inherit;background:none;cursor:pointer;padding:0;width:100%}
+button.sday:active{transform:scale(.94)}
+.cl.tot{border-top:1px dashed var(--line);margin-top:4px;padding-top:8px}
+.cl b.proj{color:inherit;font-size:inherit}
+.sheet #ncBox .hd{position:static;background:none;padding:0;margin:-2px 0 4px;justify-content:space-between}
+.li.dayses{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:12px 10px;border:1px solid var(--line);border-radius:var(--r);margin:6px 0;background:var(--card)}
+.li.dayses.st-present b{color:var(--ok)}.li.dayses.st-absent b{color:var(--bad)}.li.dayses.st-excused b{color:var(--ex)}
+.ac .sub .tg.ctr{margin-left:4px;font-size:11.5px;vertical-align:1px}

@@ -1,5 +1,5 @@
 // Keeps the app shell so the home-screen app opens without network. Network first, cache as fallback.
-const C = 'daydan-v5';
+const C = 'daydan-v6';
 const FILES = ['./', 'index.html', 'app.js', 'app.css', 'config.js', 'build.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(C).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== C).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });

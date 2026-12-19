@@ -1,4 +1,6 @@
-/* App dạy đàn — đợt 5 (19/12/2026): Lịch gộp Điểm danh, tab Tiền (Chưa thu, tháng này, Thống kê), học phí đã/chưa đóng,
+/* App dạy đàn — đợt 6 (19/12/2026): học phí có dấu chấm, Đóng sau chưa học xong là nhãn xám, học viên trung tâm theo tháng,
+ * bấm ngày trên lịch học viên để sửa buổi, tag trung tâm trên Lịch, Tiền: giờ dạy theo lịch + lương dự kiến.
+ * Đợt 5 (19/12/2026): Lịch gộp Điểm danh, tab Tiền (Chưa thu, tháng này, Thống kê), học phí đã/chưa đóng,
  * Đóng trước / Đóng sau, học thử, nơi dạy (trung tâm trả lương theo giờ), Ngưng học, nhắc học bù bằng dải cam.
  * Đợt 3 (18/12/2026): new look, nhận xét, Android widget, in-app update.
  * Đợt 1–2 (17/12/2026).
@@ -9,7 +11,7 @@
  * Hooks for later rounds: chat / @Gemini / Firebase (đợt 2), Android widget + "Dạy đàn" Google Calendar (đợt 3). */
 'use strict';
 (function () {
-const VER = '5.0';
+const VER = '6.0';
 const SCOPE = 'https://www.googleapis.com/auth/drive';
 const COLS = ['students', 'packs', 'att', 'extra', 'songs', 'notes', 'tabs', 'set', 'cmts', 'centers', 'pays'];
 const WD = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -32,7 +34,11 @@ const dm = (s) => { const d = dOf(s); return pad(d.getDate()) + '/' + pad(d.getM
 const dmy = (s) => s ? dm(s) + '/' + s.slice(0, 4) : '';
 const nowHM = () => { const d = new Date(); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
 const num = (v) => Number(String(v == null ? '' : v).replace(/[^\d]/g, '')) || 0;
-const money = (v) => { const n = Number(String(v || '').replace(/[^\d]/g, '')); return n ? n.toLocaleString('vi-VN') + 'đ' : v === 0 || v === '0' ? '0đ' : String(v || ''); };
+const dots = (n) => String(Math.round(Math.abs(+n || 0))).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+const money = (v) => { const n = Number(String(v || '').replace(/[^\d]/g, '')); return n ? dots(n) + 'đ' : v === 0 || v === '0' ? '0đ' : String(v || ''); };
+/* money inputs: shown with dots while typing (3.000.000), stored as a plain number */
+const moneyIn = (v) => { const n = num(v); return n ? dots(n) : ''; };
+const feeVal = (v) => { const n = num(v); return n || ''; };
 const mondayOf = (s) => { const d = dOf(s); const w = (d.getDay() + 6) % 7; d.setDate(d.getDate() - w); return ymd(d); };
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.remove('hide'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add('hide'), 2600); }
 class NeedSignin extends Error { constructor() { super('needs-signin'); } }
@@ -47,12 +53,13 @@ const key = (k) => 'dd.' + k + '.' + ME;
 let D = null;
 let REV = 0;
 function blank() { const o = { v: 1 }; COLS.forEach((c) => (o[c] = {})); return o; }
-function loadLocal() { try { D = JSON.parse(localStorage.getItem(key('data')) || 'null'); } catch { D = null; } if (!D) D = blank(); COLS.forEach((c) => D[c] || (D[c] = {})); REV = +(localStorage.getItem(key('rev')) || 0); chLoad(); }
+function loadLocal() { OCC = {}; try { D = JSON.parse(localStorage.getItem(key('data')) || 'null'); } catch { D = null; } if (!D) D = blank(); COLS.forEach((c) => D[c] || (D[c] = {})); REV = +(localStorage.getItem(key('rev')) || 0); chLoad(); }
 function saveLocal() { localStorage.setItem(key('data'), JSON.stringify(D)); localStorage.setItem(key('rev'), String(REV)); }
 const live = (c) => Object.values(D[c] || {}).filter((r) => r && !r.del);
 const get = (c, id) => { const r = D[c] && D[c][id]; return r && !r.del ? r : null; };
-function put(c, r) { r.u = Math.max(Date.now(), (D[c][r.id] && D[c][r.id].u || 0) + 1); D[c][r.id] = r; REV++; saveLocal(); changed(); }
-function del(c, id) { D[c][id] = { id, del: 1, u: Date.now() }; REV++; saveLocal(); changed(); }
+let OCC = {};
+function put(c, r) { OCC = {}; r.u = Math.max(Date.now(), (D[c][r.id] && D[c][r.id].u || 0) + 1); D[c][r.id] = r; REV++; saveLocal(); changed(); }
+function del(c, id) { OCC = {}; D[c][id] = { id, del: 1, u: Date.now() }; REV++; saveLocal(); changed(); }
 function S() { return Object.assign({ makeupDays: 7, lowLeft: 2, morningOn: true, morningAt: '07:00', payMode: 'pre', gemMoney: true }, get('set', 'main') || {}); }
 function setS(patch) { put('set', Object.assign({}, S(), patch, { id: 'main' })); }
 function changed() { queueSync(); widgetPush(); clearTimeout(changed.t); changed.t = setTimeout(() => { notices(); lowCheck(); }, 1500); }
@@ -150,6 +157,7 @@ const sst = () => { try { return JSON.parse(localStorage.getItem(key('sync')) ||
 const sstSave = (s) => localStorage.setItem(key('sync'), JSON.stringify(s));
 const fileName = () => 'gv-' + ME + '.json';
 function merge(remote) {
+  OCC = {};
   let up = false, down = false;
   const extra = Object.keys(remote || {}).filter((k) => !COLS.includes(k) && remote[k] && typeof remote[k] === 'object' && !Array.isArray(remote[k]));
   for (const c of COLS.concat(extra)) {
@@ -293,6 +301,7 @@ function mkWaiting() { const by = {}; for (const m of makeups()) if (!m.plan) (b
 // Old packages (before đợt 5) have no `pay` field: they count as paid, so nothing old shows up as unpaid.
 const isPaid = (p) => (p.pay ? p.pay === 'yes' : true);
 const payModeOf = (s) => (s && s.payMode) || S().payMode || 'pre';
+const ctrShort = (c) => (c.name || '').replace(/^trung tâm\s+/i, '') || c.name;
 const centerOf = (s) => (s && s.loc ? get('centers', s.loc) : null);
 const packDate = (p) => p.d || p.paid || (p.c ? ymd(new Date(p.c)) : '');
 function usedDates(sid) { const out = []; for (const a of live('att')) if (a.sid === sid && counted(a)) { const o = occByKey(a.id); out.push((o && o.d) || a.d0 || ''); } return out.sort(); }
@@ -302,6 +311,21 @@ function packsOf(sid) {
   const ud = usedDates(sid); let i = 0;
   return ps.map((p) => { const n = +p.n || 0, used = Math.max(0, Math.min(n, ud.length - i)), doneAt = n && used === n ? ud[i + n - 1] : ''; i += used; return { p, n, used, left: n - used, doneAt }; });
 }
+/* đợt 6: what a package's payment looks like now. Đóng sau while the package isn't finished is only "wait" (grey), not owed. */
+const packState = (s, x) => (isPaid(x.p) ? 'paid' : payModeOf(s) === 'pre' || x.doneAt ? 'owed' : 'wait');
+const owesNow = (s) => !centerOf(s) && packsOf(s.id).some((x) => packState(s, x) === 'owed');
+const waitPack = (s) => (centerOf(s) ? null : packsOf(s.id).find((x) => packState(s, x) === 'wait') || null);
+const waitTxt = (x) => 'Đóng khi học xong · ' + x.used + '/' + x.n;
+/* center students go on month after month until Ngưng học: "Tháng 12 · đã dạy 3/9 buổi" (9 = lessons in that month's schedule) */
+function ctrMonth(sid, ym) {
+  let done = 0, plan = 0, dmin = 0, pmin = 0, emin = 0;
+  for (const o of monthOccs(ym)) {
+    if (o.sid !== sid || (o.x && o.x.trial)) continue; const st = stOf(o); if (st === 'cancel') continue;
+    plan++; pmin += +o.dur || 60; if (st === 'present') { done++; dmin += +o.dur || 60; } if (!st) emin += +o.dur || 60;
+  }
+  return { done, plan, dh: dmin / 60, ph: pmin / 60, eh: emin / 60 };
+}
+const ctrMonthTxt = (sid, ym) => { const m = ctrMonth(sid, ym || today().slice(0, 7)); return 'Tháng ' + (+(ym || today()).slice(5, 7)) + ' · đã dạy ' + m.done + '/' + m.plan + ' buổi'; };
 /* parents who still owe: Đóng trước = an unpaid package from its start day; Đóng sau = an unpaid package whose sessions are all done */
 function owedParents() {
   const out = [], t = today();
@@ -324,7 +348,7 @@ function payNudges() {
     const ps = packsOf(s.id); if (!ps.length) continue;
     const left = counts(s.id).left;
     if (payModeOf(s) === 'pre') { if (left <= lim && !ps.some((x) => !isPaid(x.p))) out.push({ s, left, txt: left > 0 ? 'Còn ' + left + ' buổi · nhắc đóng gói tiếp theo' : 'Hết buổi · nhắc đóng gói tiếp theo' }); }
-    else { const cur = ps.find((x) => x.left > 0); if (cur && !isPaid(cur.p) && cur.left <= lim) out.push({ s, left: cur.left, txt: 'Còn ' + cur.left + ' buổi gói này · sắp đến lúc đóng tiền' }); else if (!cur && left <= 0 && ps.every((x) => isPaid(x.p))) out.push({ s, left, txt: 'Hết gói · thêm gói mới' }); }
+    else { const cur = ps.find((x) => x.left > 0), w = waitPack(s); if (w) out.push({ s, left: w.left, wait: 1, txt: waitTxt(w) + (w.left <= lim ? ' · còn ' + w.left + ' buổi, sắp đến lúc đóng' : '') }); else if (!cur && left <= 0 && ps.every((x) => isPaid(x.p))) out.push({ s, left, txt: 'Hết gói · thêm gói mới' }); }
   }
   return out.sort((a, b) => a.left - b.left);
 }
@@ -335,8 +359,14 @@ const contactBtns = (s, big) => { const ph = phoneOf(s); if (!ph) return ''; ret
 /* centers: pay = hours taught (sessions marked present, from their length) × hourly rate, for a whole calendar month, paid on payday next month */
 const ymAdd = (ym, n) => { const d = dOf(ym + '-01'); d.setMonth(d.getMonth() + n); return ymd(d).slice(0, 7); };
 const ymName = (ym) => 'tháng ' + (+ym.slice(5)) + (ym.slice(0, 4) !== today().slice(0, 4) ? '/' + ym.slice(0, 4) : '');
-function monthOccs(ym) { const out = [], d0 = dOf(ym + '-01'); for (let d = new Date(d0); d.getMonth() === d0.getMonth(); d.setDate(d.getDate() + 1)) out.push(...occsOn(ymd(d))); return out; }
+function monthOccs(ym) { if (OCC[ym]) return OCC[ym]; const out = OCC[ym] = [], d0 = dOf(ym + '-01'); for (let d = new Date(d0); d.getMonth() === d0.getMonth(); d.setDate(d.getDate() + 1)) out.push(...occsOn(ymd(d))); return out; }
 function centerWork(cid, ym, occs) { let min = 0, n = 0; for (const o of occs || monthOccs(ym)) { const s = stu(o.sid); if (s && s.loc === cid && stOf(o) === 'present') { min += +o.dur || 60; n++; } } const c = get('centers', cid); return { n, h: min / 60, amt: Math.round(min / 60 * num(c && c.rate)) }; }
+/* this month for a center: hours taught so far, hours in the schedule, projected pay (taught + lessons not marked yet) */
+function centerPlan(cid, ym) {
+  let dh = 0, ph = 0, eh = 0; const c = get('centers', cid);
+  for (const s of live('students')) if (s.loc === cid) { const m = ctrMonth(s.id, ym); dh += m.dh; ph += m.ph; eh += m.eh; }
+  return { dh, ph, proj: Math.round((dh + eh) * num(c && c.rate)) };
+}
 const payDay = (c, workYm) => { const ym = ymAdd(workYm, 1), last = new Date(+ym.slice(0, 4), +ym.slice(5), 0).getDate(); return ym + '-' + pad(Math.min(Math.max(1, +c.payday || 1), last)); };
 const payRec = (cid, ym) => get('pays', cid + '|' + ym);
 /* centers whose payday has come for a month with hours and that are not marked "Đã nhận" (looks back 3 months) */
@@ -483,6 +513,7 @@ const UI = { page: startPage(), sid: '', hist: [], cv: startKey().startsWith('ca
 
 /* ---------- shell ---------- */
 function render() {
+  OCC = {};
   if (!EMAIL) return renderWelcome();
   if (!DEMO && !sst().folderId) return renderPickFolder();
   UI.wide = wide();
@@ -507,7 +538,7 @@ window.addEventListener('resize', () => { if (EMAIL && wide() !== UI.wide) reren
 function sesChip(o, kind) {
   const s = stu(o.sid), st = stOf(o), m = MON[monOf(s)].c;
   const mark = st === 'present' ? ' ✓' : st === 'absent' ? ' ✗' : st === 'excused' ? ' ⏳' : '';
-  const tag = (o.x && o.x.trial ? '<span class="tg try">thử</span>' : '') + (o.x && o.x.mkOf ? '<span class="tg">bù</span>' : '') + (o.moved ? '<span class="tg">dời</span>' : '') + (st === 'cancel' ? '<span class="tg">hủy</span>' : '');
+  const tag = (o.x && o.x.trial ? '<span class="tg try">thử</span>' : '') + (o.x && o.x.mkOf ? '<span class="tg">bù</span>' : '') + (o.moved ? '<span class="tg">dời</span>' : '') + (st === 'cancel' ? '<span class="tg">hủy</span>' : '') + (centerOf(s) ? '<span class="tg ctr">' + esc(ctrShort(centerOf(s))) + '</span>' : '');
   if (kind === 'mini') return '<button class="mini st-' + st + '" style="--m:' + m + '" data-act="ses" data-k="' + esc(o.k) + '"><b>' + o.t + '</b> ' + esc(s.name) + '</button>';
   const past0 = !st && (o.d < today() || (o.d === today() && o.t < nowHM()));
   return '<button class="ses st-' + st + (past0 ? ' past0' : '') + '" style="--m:' + m + '" data-act="ses" data-k="' + esc(o.k) + '"><span class="t">' + o.t + '<small>' + o.dur + "'" + '</small></span><span class="n"><b>' + esc(s.name) + '</b>' + tag + '<small>' + esc([MON[monOf(s)].n, s.area].filter(Boolean).join(' · ')) + '</small></span><span class="mk">' + mark + '</span></button>';
@@ -622,7 +653,7 @@ function attCard(o) {
   const s = stu(o.sid), st = stOf(o), m = MON[monOf(s)].c, abs = st === 'excused' ? 'Có phép' : st === 'absent' ? 'Không phép' : '';
   const tag = (o.x && o.x.trial ? '' : o.x && o.x.mkOf ? ' · học bù' : o.x ? ' · buổi lẻ' : '') + (o.moved && o.od ? ' · dời từ ' + WD[dOf(o.od).getDay()] + ' ' + dm(o.od) : o.moved ? ' · đã dời' : '');
   const ctr = centerOf(s), c = !ctr && !s.trial ? counts(s.id) : null, low = c && c.total && c.left <= +S().lowLeft;
-  return '<div class="ac st-' + st + (UI.sid === s.id ? ' sel' : '') + '" style="--m:' + m + '" data-act="openStu" data-id="' + s.id + '"><span class="bar"></span><div class="grow"><div class="nm">' + esc(s.name) + (o.x && o.x.trial ? '<span class="tg try">Học thử</span>' : '') + (low ? '<span class="tg org">còn ' + Math.max(0, c.left) + '</span>' : '') + '</div><div class="sub">' + o.t + ' · ' + MON[monOf(s)].n + esc(tag) + (ctr ? ' · ' + esc(ctr.name) : s.area ? ' · ' + esc(s.area) : '') + '</div></div>' +
+  return '<div class="ac st-' + st + (UI.sid === s.id ? ' sel' : '') + '" style="--m:' + m + '" data-act="openStu" data-id="' + s.id + '"><span class="bar"></span><div class="grow"><div class="nm">' + esc(s.name) + (o.x && o.x.trial ? '<span class="tg try">Học thử</span>' : '') + (low ? '<span class="tg org">còn ' + Math.max(0, c.left) + '</span>' : '') + '</div><div class="sub">' + o.t + ' · ' + MON[monOf(s)].n + esc(tag) + (!ctr && s.area ? ' · ' + esc(s.area) : '') + (ctr ? ' <span class="tg ctr">' + esc(ctrShort(ctr)) + '</span>' : '') + '</div></div>' +
     (st === 'cancel' ? '<button class="btn sm" data-act="uncancel" data-k="' + esc(o.k) + '">Đã hủy · Bỏ hủy</button>' :
       '<button class="tick' + (st === 'present' ? ' on' : '') + '" data-act="attTick" data-k="' + esc(o.k) + '" title="Có mặt" aria-label="Có mặt">' + I.att + '</button><button class="dd' + (abs ? ' on ' + st : '') + '" data-act="absMenu" data-k="' + esc(o.k) + '">' + (abs || 'Vắng') + I.down + '</button>') +
     '<button class="ic sm" data-act="ses" data-k="' + esc(o.k) + '" title="Dời, hủy, nhận xét">' + I.more + '</button></div>';
@@ -630,10 +661,10 @@ function attCard(o) {
 /* ---------- Học viên ---------- */
 const SF = { on: 'Đang học', unpaid: 'Chưa đóng', trial: 'Học thử', off: 'Ngưng học' };
 function stuCard(s, c, lim) {
-  const ctr = centerOf(s), unpaid = !ctr && live('packs').some((p) => p.sid === s.id && !isPaid(p));
+  const ctr = centerOf(s), unpaid = owesNow(s), wp = !unpaid && !s.off ? waitPack(s) : null;
   const cls = c.total && c.left <= 0 ? ' zero' : c.total && c.left <= lim ? ' low' : '';
-  const tags = (s.trial ? '<span class="tg try">Học thử</span>' : '') + (s.off ? ' <span class="tg">ngưng học</span>' : '') + (unpaid ? '<span class="tg red">Chưa đóng</span>' : '') + (!s.off && !ctr && c.total && c.left <= lim ? '<span class="tg org">còn ' + Math.max(0, c.left) + '</span>' : '');
-  const nums = s.trial ? 'Học thử ' + (s.trialD ? WD[dOf(s.trialD).getDay()] + ' ' + dm(s.trialD) : '') : ctr ? esc(ctr.name) + ' · ' + (slotText(s) ? esc(slotText(s)) : 'chưa có lịch') : 'Đăng ký <b>' + c.total + '</b> · Đã học <b>' + c.used + '</b>';
+  const tags = (s.trial ? '<span class="tg try">Học thử</span>' : '') + (s.off ? ' <span class="tg">ngưng học</span>' : '') + (unpaid ? '<span class="tg red">Chưa đóng</span>' : '') + (wp ? '<span class="tg">' + waitTxt(wp) + '</span>' : '') + (!s.off && !ctr && c.total && c.left <= lim ? '<span class="tg org">còn ' + Math.max(0, c.left) + '</span>' : '');
+  const nums = s.trial ? 'Học thử ' + (s.trialD ? WD[dOf(s.trialD).getDay()] + ' ' + dm(s.trialD) : '') : ctr ? esc(ctr.name) + ' · ' + (s.off ? (slotText(s) ? esc(slotText(s)) : 'chưa có lịch') : esc(ctrMonthTxt(s.id))) : 'Đăng ký <b>' + c.total + '</b> · Đã học <b>' + c.used + '</b>';
   const right = s.trial || ctr ? '' : '<span class="left' + cls + '"><b>' + (c.total ? c.left : '–') + '</b><small>còn lại</small></span>';
   return '<div role="button" tabindex="0" class="sc' + (s.off ? ' off' : '') + (UI.sid === s.id ? ' sel' : '') + '" style="--m:' + MON[monOf(s)].c + '" data-act="openStu" data-id="' + s.id + '"><span class="bar"></span><span class="grow"><span class="nm">' + esc(s.name) + '</span><span class="nums">' + nums + '</span>' + (tags ? '<span class="tgs">' + tags + '</span>' : '') + '</span>' + contactBtns(s) + right + '</div>';
 }
@@ -650,14 +681,14 @@ function mkSection() {
 }
 function stuList() {
   const ql = UI.sq.toLowerCase(), lim = +S().lowLeft, sf = SF[UI.sf] ? UI.sf : 'on';
-  const inSf = (s) => sf === 'off' ? !!s.off : s.off ? false : sf === 'trial' ? !!s.trial : sf === 'unpaid' ? !centerOf(s) && live('packs').some((p) => p.sid === s.id && !isPaid(p)) : true;
+  const inSf = (s) => sf === 'off' ? !!s.off : s.off ? false : sf === 'trial' ? !!s.trial : sf === 'unpaid' ? owesNow(s) : true;
   let all = live('students').filter((s) => inSf(s) && (UI.mon === 'all' || monOf(s) === UI.mon) && (!ql || (s.name + ' ' + (s.area || '')).toLowerCase().includes(ql)));
   const cs = {}; all.forEach((s) => (cs[s.id] = counts(s.id)));
   const by = { az: (a, b) => a.name.localeCompare(b.name, 'vi'), new: (a, b) => (b.c || 0) - (a.c || 0) || a.name.localeCompare(b.name, 'vi'), low: (a, b) => (cs[a.id].total ? cs[a.id].left : 999) - (cs[b.id].total ? cs[b.id].left : 999) }[UI.sort] || ((a, b) => 0);
   all = all.sort(by);
   let b = sf === 'on' && !ql ? mkSection() : '';
   b += '<div class="srow"><div class="search">' + I.search + '<input placeholder="Tìm học viên" value="' + esc(UI.sq) + '" data-in="sq"></div>' + '<select data-sort="1" title="Sắp xếp"><option value="az"' + (UI.sort === 'az' ? ' selected' : '') + '>A–Z</option><option value="new"' + (UI.sort === 'new' ? ' selected' : '') + '>Mới thêm</option><option value="low"' + (UI.sort === 'low' ? ' selected' : '') + '>Sắp hết buổi</option></select></div>';
-  const nUnpaid = live('students').filter((s) => !s.off && !centerOf(s) && live('packs').some((p) => p.sid === s.id && !isPaid(p))).length;
+  const nUnpaid = live('students').filter((s) => !s.off && owesNow(s)).length;
   b += '<div class="filt"><div class="chips">' + Object.keys(SF).map((k) => '<button class="fc st' + (sf === k ? ' on' : '') + '" data-act="sfF" data-f="' + k + '">' + SF[k] + (k === 'unpaid' && nUnpaid ? ' <i class="cnt0">' + nUnpaid + '</i>' : '') + '</button>').join('') + '</div></div>';
   b += '<div class="filt"><div class="chips">' + [['all', 'Tất cả môn']].concat(Object.keys(MON).map((k) => [k, MON[k].n])).map(([k, l]) => '<button class="fc' + (UI.mon === k ? ' on' : '') + '" data-act="monF" data-m="' + k + '"' + (k !== 'all' ? ' style="--m:' + MON[k].c + '"' : '') + '>' + l + '</button>').join('') + '</div></div>';
   b += all.map((s) => stuCard(s, cs[s.id], lim)).join('') || '<div class="none">' + (live('students').length ? (sf === 'off' ? 'Chưa có học viên nào ngưng học.' : sf === 'trial' ? 'Không có ai đang học thử.' : sf === 'unpaid' ? 'Không có ai chưa đóng học phí.' : 'Không có học viên nào khớp.') : 'Chưa có học viên nào.') + '</div>';
@@ -684,15 +715,15 @@ function stuCal(s) {
     const ds = addDays(g0, i); if (mo && i === 35 && dOf(ds).getMonth() !== m) break;
     let k = marks[ds] || '';
     if (!k && occsOn(ds).some((o) => o.sid === s.id && stOf(o) !== 'cancel')) k = 'plan';
-    h += '<span class="sday ' + k + (mo && dOf(ds).getMonth() !== m ? ' out' : '') + (ds === t ? ' today' : '') + '">' + dOf(ds).getDate() + '</span>';
+    h += '<button class="sday ' + k + (mo && dOf(ds).getMonth() !== m ? ' out' : '') + (ds === t ? ' today' : '') + '" data-act="scday" data-d="' + ds + '" data-id="' + s.id + '">' + dOf(ds).getDate() + '</button>';
   }
-  return h + '</div><div class="legend"><span class="present">Có mặt</span><span class="excused">Có phép</span><span class="absent">Không phép</span><span class="plan">Có lịch</span></div></div>';
+  return h + '</div><div class="legend"><span class="present">Có mặt</span><span class="excused">Có phép</span><span class="absent">Không phép</span><span class="plan">Có lịch</span></div><div class="sub">Bấm một ngày để điểm danh, dời, hủy buổi hoặc thêm buổi.</div></div>';
 }
 function packRows(s) {
   const ps = packsOf(s.id).slice().reverse();
-  return ps.map((x) => { const p = x.p, paid = isPaid(p);
-    return '<div class="li pk' + (paid ? '' : ' unpaid') + '"><button class="grow" data-act="editPack" data-id="' + p.id + '"><span><b>' + esc(p.n) + ' buổi</b> · ' + esc(money(p.fee) || 'chưa ghi học phí') + '</span><small>' + (packDate(p) ? 'Từ ' + dmy(packDate(p)) + ' · ' : '') + 'đã học ' + x.used + '/' + x.n + (p.note ? ' · ' + esc(p.note) : '') + '</small></button>' +
-      (paid ? '<span class="pst ok">Đã đóng' + (p.paid ? ' ' + dm(p.paid) : '') + '</span>' : '<span class="pst bad">Chưa đóng</span><button class="btn sm" data-act="packPaid" data-id="' + p.id + '">Đã thu</button>') + '</div>'; }).join('') || '<div class="sub">Chưa có gói nào. Thêm gói để app đếm số buổi còn lại.</div>';
+  return ps.map((x) => { const p = x.p, paid = isPaid(p), ps0 = packState(s, x);
+    return '<div class="li pk' + (ps0 === 'owed' ? ' unpaid' : '') + '"><button class="grow" data-act="editPack" data-id="' + p.id + '"><span><b>' + esc(p.n) + ' buổi</b> · ' + esc(money(p.fee) || 'chưa ghi học phí') + '</span><small>' + (packDate(p) ? 'Từ ' + dmy(packDate(p)) + ' · ' : '') + 'đã học ' + x.used + '/' + x.n + (p.note ? ' · ' + esc(p.note) : '') + '</small></button>' +
+      (paid ? '<span class="pst ok">Đã đóng' + (p.paid ? ' ' + dm(p.paid) : '') + '</span>' : (ps0 === 'wait' ? '<span class="pst wait">' + waitTxt(x) + '</span>' : '<span class="pst bad">Chưa đóng</span>') + '<button class="btn sm" data-act="packPaid" data-id="' + p.id + '">Đã thu</button>') + '</div>'; }).join('') || '<div class="sub">Chưa có gói nào. Thêm gói để app đếm số buổi còn lại.</div>';
 }
 function stuDetail(s) {
   const c = counts(s.id), tl = tally(s.id), lim = +S().lowLeft, m = MON[monOf(s)], ctr = centerOf(s);
@@ -702,7 +733,7 @@ function stuDetail(s) {
   if (s.trial && !s.off) b += '<div class="card trybox"><b>Học thử ' + (s.trialD ? WDL[dOf(s.trialD).getDay()] + ', ' + dm(s.trialD) : '') + '</b><div class="sub">Buổi học thử miễn phí, không trừ buổi, không tính tiền. Sau buổi học thử:</div><div class="foot fl"><button class="btn pri" data-act="trialYes" data-id="' + s.id + '">Đăng ký học</button><button class="btn" data-act="trialNo" data-id="' + s.id + '">Không học</button></div></div>';
   if (s.off) b += '<div class="banner">Ngưng học từ ' + dmy(s.off) + '. Lịch sử vẫn giữ. <button class="btn sm" data-act="stuBack" data-id="' + s.id + '">Học lại</button></div>';
   if (s.trial) b += '<div class="kvs">' + row('SĐT phụ huynh', esc(s.phone || '–')) + row('Ngày thêm', dmy(s.reg) || '–') + '</div>';
-  else if (ctr) b += '<div class="kvs">' + row('Nơi dạy', esc(ctr.name)) + row('Lịch học', esc(slotText(s)) || '–') + row('Ngày bắt đầu', dmy(s.start) || '–') + row('Có mặt', tl.p, 'p') + row('Có phép', tl.e, 'e') + row('Không phép', tl.a, 'a') + '</div>';
+  else if (ctr) b += '<div class="kvs">' + row('Nơi dạy', esc(ctr.name)) + (s.off ? '' : row('Tháng ' + (+today().slice(5, 7)), (() => { const mm = ctrMonth(s.id, today().slice(0, 7)); return 'đã dạy ' + mm.done + '/' + mm.plan + ' buổi'; })())) + row('Lịch học', esc(slotText(s)) || '–') + row('Ngày bắt đầu', dmy(s.start) || '–') + row('Có mặt', tl.p, 'p') + row('Có phép', tl.e, 'e') + row('Không phép', tl.a, 'a') + '</div>';
   else b += '<div class="kvs">' + row('Ngày đăng ký', dmy(s.reg) || '–') + row('Ngày bắt đầu', dmy(s.start) || '–') + row('Lịch học', esc(slotText(s)) || '–') + row('Số buổi đăng ký', c.total) + row('Có mặt', tl.p, 'p') + row('Có phép', tl.e, 'e') + row('Không phép', tl.a, 'a') + row('Tổng còn lại', c.total ? c.left : '–', c.total && c.left <= 0 ? 'rest zero' : c.total && c.left <= lim ? 'rest low' : 'rest') + '</div>';
   b += '<button class="line" data-act="noteLine" data-id="' + s.id + '"><span>Ghi chú</span><em class="one">' + (s.note ? esc(s.note) : '<i class="sub">Thêm ghi chú…</i>') + '</em></button>';
   const cm = cmtsOf(s.id), last = cm[0];
@@ -756,7 +787,7 @@ function viewMoney() {
   if (!op.length && !oc.length) b += '<div class="card okc">Không có khoản nào chưa thu.</div>';
   b += op.map((x) => '<button class="mrow" data-act="owedP" data-id="' + x.p.id + '" style="--m:' + MON[monOf(x.s)].c + '"><span class="bar"></span><span class="grow"><b>' + esc(x.s.name) + '</b><small>Gói ' + esc(x.p.n) + ' buổi · ' + (payModeOf(x.s) === 'pre' ? 'đóng trước' : 'học xong gói') + ' · ' + sinceTxt(x.since) + '</small></span><span class="amt">' + (x.amt ? money(x.amt) : 'chưa ghi số tiền') + '</span></button>').join('');
   b += oc.map((x) => '<button class="mrow ctr' + (x.over ? ' over' : '') + '" data-act="owedC" data-id="' + x.c.id + '" data-m="' + x.ym + '"><span class="bar"></span><span class="grow"><b>' + esc(x.c.name) + '</b><small>Lương ' + ymName(x.ym) + ' · ' + fmtH(x.w.h) + ' · ' + (x.over ? 'quá ngày trả ' + dm(x.due) : 'hôm nay là ngày trả') + '</small></span><span class="amt">' + money(x.w.amt) + '</span></button>').join('');
-  if (nud.length) b += '<h3 class="nh">Sắp đến kỳ đóng</h3>' + nud.map((x) => '<button class="mrow soon" data-act="openStu" data-id="' + x.s.id + '" style="--m:' + MON[monOf(x.s)].c + '"><span class="bar"></span><span class="grow"><b>' + esc(x.s.name) + '</b><small>' + esc(x.txt) + '</small></span></button>').join('');
+  if (nud.length) b += '<h3 class="nh">Sắp đến kỳ đóng</h3>' + nud.map((x) => '<button class="mrow soon' + (x.wait ? ' wait' : '') + '" data-act="openStu" data-id="' + x.s.id + '" style="--m:' + MON[monOf(x.s)].c + '"><span class="bar"></span><span class="grow"><b>' + esc(x.s.name) + '</b><small>' + esc(x.txt) + '</small></span></button>').join('');
   // this month
   const cs = live('centers'), prev = ymAdd(ym, -1);
   const cdue = cs.map((c) => ({ c, w: centerWork(c.id, prev), rec: payRec(c.id, prev), due: payDay(c, prev) })).filter((x) => x.w.n || x.rec);
@@ -764,10 +795,10 @@ function viewMoney() {
   b += '<div class="mh2"><h2>Tháng ' + (+ym.slice(5)) + '</h2></div><div class="mcards"><div class="mc2"><small>Học phí đã thu</small><b>' + money(priv || '0') + '</b></div>' + (cs.length ? '<div class="mc2"><small>Lương trung tâm</small><b>' + money(ctr || '0') + '</b></div>' : '') + '<div class="mc2 tot"><small>Tổng</small><b>' + money(priv + ctr || '0') + '</b></div></div>';
   if (cs.length) {
     b += '<div class="card clist">' + cs.map((c) => {
-      const x = cdue.find((z) => z.c.id === c.id), now = centerWork(c.id, ym);
-      return '<div class="cl"><div class="grow"><b>' + esc(c.name) + '</b><small>' + (x ? 'Lương ' + ymName(prev) + ': ' + fmtH(x.w.h) + ' × ' + money(c.rate || 0) + ' = ' + money(x.w.amt || '0') + ' · trả ' + dm(x.due) : 'Tháng trước chưa có buổi nào') + '</small><small>Đang dạy ' + ymName(ym) + ': ' + fmtH(now.h) + (now.amt ? ' ≈ ' + money(now.amt) : '') + ' (trả tháng sau)</small></div>' +
+      const x = cdue.find((z) => z.c.id === c.id), now = centerPlan(c.id, ym);
+      return '<div class="cl"><div class="grow"><b>' + esc(c.name) + '</b><small>' + (x ? 'Lương ' + ymName(prev) + ': ' + fmtH(x.w.h) + ' × ' + money(c.rate || 0) + ' = ' + money(x.w.amt || '0') + ' · trả ' + dm(x.due) : 'Tháng trước chưa có buổi nào') + '</small><small>' + ymName(ym).replace(/^t/, 'T') + ' · đã dạy ' + fmtH(now.dh) + ' / theo lịch ' + fmtH(now.ph) + '</small><small>Dự kiến cả tháng ≈ <b class="proj">' + money(now.proj || '0') + '</b> · trả ' + dm(payDay(c, ym)) + '</small></div>' +
         (x ? (x.rec ? '<button class="pst ok" data-act="owedC" data-id="' + c.id + '" data-m="' + prev + '">Đã nhận ' + dm(x.rec.rec) + '</button>' : '<button class="btn sm' + (t > x.due ? ' bad' : '') + '" data-act="owedC" data-id="' + c.id + '" data-m="' + prev + '">Đã nhận lương</button>') : '') + '</div>';
-    }).join('') + '</div>';
+    }).join('') + (cs.length > 1 ? '<div class="cl tot"><div class="grow"><small>Lương trung tâm dự kiến ' + ymName(ym) + ' (trả tháng sau)</small></div><b>' + money(cs.reduce((n, c) => n + centerPlan(c.id, ym).proj, 0) || '0') + '</b></div>' : '') + '</div>';
   }
   // Thống kê
   const m = UI.mm || ym, a = monthStats(m), pv = monthStats(ymAdd(m, -1));
@@ -908,7 +939,7 @@ function sesSheet(k) {
   const s = stu(o.sid), st = stOf(o), c = counts(o.sid), a = o.a || {};
   let h = hd(esc(s.name));
   h += '<div class="sub">' + fullDate(o.d) + ' · ' + o.t + ' (' + o.dur + ' phút)' + (s.area ? ' · ' + esc(s.area) : '') + '</div>' + (o.moved && o.od ? '<div class="banner mv">Dời từ ' + WDL[dOf(o.od).getDay()] + ', ' + dm(o.od) + ' · ' + o.ot + ' <button class="btn sm" data-act="unmove" data-k="' + esc(k) + '">Đưa về ngày cũ</button></div>' : '');
-  h += '<div class="row chipsrow">' + (o.x && o.x.trial ? '<span class="tg try">Học thử · miễn phí, không trừ buổi</span>' : centerOf(s) ? '<span class="tg">' + esc(centerOf(s).name) + '</span>' : '<span class="tg">Còn ' + c.left + '/' + c.total + ' buổi</span>') + (o.x && o.x.mkOf ? '<span class="tg yel">Buổi học bù</span>' : '') + (s.maps ? '<a class="tg" href="' + esc(s.maps) + '" target="_blank" rel="noopener">Bản đồ</a>' : '') + '<button class="tg link" data-act="openStu" data-id="' + s.id + '">Trang học viên ›</button></div>';
+  h += '<div class="row chipsrow">' + (o.x && o.x.trial ? '<span class="tg try">Học thử · miễn phí, không trừ buổi</span>' : centerOf(s) ? '<span class="tg ctr">' + esc(centerOf(s).name) + '</span><span class="tg">' + esc(ctrMonthTxt(s.id, o.d.slice(0, 7))) + '</span>' : '<span class="tg">Còn ' + c.left + '/' + c.total + ' buổi</span>') + (o.x && o.x.mkOf ? '<span class="tg yel">Buổi học bù</span>' : '') + (s.maps ? '<a class="tg" href="' + esc(s.maps) + '" target="_blank" rel="noopener">Bản đồ</a>' : '') + '<button class="tg link" data-act="openStu" data-id="' + s.id + '">Trang học viên ›</button></div>';
   h += '<div class="att3">' + ['present', 'absent', 'excused'].map((x) => '<button class="' + x + (st === x ? ' on' : '') + '" data-act="att" data-k="' + esc(k) + '" data-st="' + x + '">' + ST[x] + '</button>').join('') + '</div>';
   if (st === 'excused' && a.mk) h += '<div class="banner">Chờ học bù, hạn ' + dmy(a.mk.due) + (a.mk.ded ? ' · đã trừ buổi' : '') + '</div>';
   if (st === 'cancel') h += '<div class="banner">Buổi này đã hủy (không trừ buổi). <button class="btn sm" data-act="uncancel" data-k="' + esc(k) + '">Bỏ hủy</button></div>';
@@ -916,6 +947,22 @@ function sesSheet(k) {
   h += '<label>Nhận xét buổi này</label>' + (cm.map((x) => '<button class="cmt" data-act="cmtEdit" data-id="' + x.id + '"><div>' + mdLite(x.text) + '</div></button>').join('') || '') + '<button class="btn sm" data-act="cmtNew" data-sid="' + s.id + '" data-d="' + o.d + '">' + I.plus + ' Nhận xét</button>';
   h += '<div class="foot"><button class="btn sm" data-act="moveSes" data-k="' + esc(k) + '">Dời buổi</button>' + (st !== 'cancel' ? '<button class="btn sm" data-act="cancelSes" data-k="' + esc(k) + '">Hủy buổi</button>' : '') + (o.x ? '<button class="btn sm bad" data-act="delExtra" data-id="' + o.x.id + '">Xoá buổi lẻ</button>' : '') + '<button class="btn pri" data-act="close">Xong</button></div>';
   openSheet(h);
+}
+/* đợt 6: a day in a student's own calendar. One lesson → the same sheet as Lịch; none → add a buổi lẻ / học bù that day. */
+function stuDaySheet(sid, ds) {
+  const s = stu(sid); if (!s) return;
+  const os = occsOn(ds).filter((o) => o.sid === sid);
+  const away = live('att').filter((a) => a.sid === sid && a.moveTo && a.id.split('|')[1] === ds).map((a) => occByKey(a.id)).filter(Boolean);
+  const xaway = live('extra').filter((x) => x.sid === sid && x.od === ds && x.d !== ds).map((x) => occByKey('x:' + x.id)).filter(Boolean);
+  const gone = away.concat(xaway);
+  if (os.length === 1 && !gone.length) return sesSheet(os[0].k);
+  if (!os.length && !gone.length) return addDaySheet(ds, sid);
+  const stx = (o) => { const st = stOf(o); return st === 'cancel' ? 'Đã hủy' : ST[st] || 'Chưa điểm danh'; };
+  let h = hd(esc(s.name) + ' · ' + fullDate(ds));
+  h += os.map((o) => '<button class="li dayses st-' + stOf(o) + '" data-act="ses" data-k="' + esc(o.k) + '"><b>' + o.t + '</b><span class="grow">' + (o.x && o.x.mkOf ? 'Học bù · ' : o.x && o.x.trial ? 'Học thử · ' : o.x ? 'Buổi lẻ · ' : '') + stx(o) + '</span>' + I.right + '</button>').join('');
+  h += gone.map((o) => '<button class="li dayses" data-act="ses" data-k="' + esc(o.k) + '"><b>' + o.ot + '</b><span class="grow">Đã dời sang ' + WD[dOf(o.d).getDay()] + ' ' + dm(o.d) + ' ' + o.t + '</span>' + I.right + '</button>').join('');
+  h += '<div class="foot"><button class="btn" data-act="adMode" data-d="' + ds + '" data-id="' + sid + '" data-m="x">' + I.plus + ' Buổi lẻ</button><button class="btn" data-act="adMode" data-d="' + ds + '" data-id="' + sid + '" data-m="mk">' + I.plus + ' Học bù</button><button class="btn pri" data-act="close">Xong</button></div>';
+  openSheet(h, null, 'small');
 }
 function cmtSheet(sid, id, d) {
   const x = id ? get('cmts', id) : { sid, d: d || today(), text: '' }; const s = stu(x.sid);
@@ -947,7 +994,7 @@ function addDaySheet(d, sid, mode) {
   let h = hd(esc(s.name) + ' · ' + fullDate(d));
   if (!mode) { // step 1: only the choice
     h += '<div class="sub">Thêm buổi gì cho ngày này?</div><div class="choose2">' +
-      '<button class="ch2" data-act="adMode" data-d="' + d + '" data-id="' + sid + '" data-m="x"><b>Buổi lẻ</b><span class="sub">Học thêm một buổi, trừ 1 buổi khi điểm danh</span></button>' +
+      '<button class="ch2" data-act="adMode" data-d="' + d + '" data-id="' + sid + '" data-m="x"><b>Buổi lẻ</b><span class="sub">' + (centerOf(s) ? 'Dạy thêm một buổi, có mặt thì tính giờ lương' : 'Học thêm một buổi, trừ 1 buổi khi điểm danh') + '</span></button>' +
       '<button class="ch2' + (mks.length ? '' : ' dim') + '"' + (mks.length ? '' : ' disabled') + ' data-act="adMode" data-d="' + d + '" data-id="' + sid + '" data-m="mk"><b>Học bù' + (mks.length ? '<i class="obub">' + mks.length + '</i>' : '') + '</b><span class="sub">' + (mks.length ? mks.length + ' buổi đang chờ bù' : 'Không có buổi nào chờ bù') + '</span></button></div>' +
       (movable.length ? '<button class="btn ghost wide" data-act="adMode" data-d="' + d + '" data-id="' + sid + '" data-m="mv">Dời một buổi trong lịch sang ngày này</button>' : '') +
       '<div class="foot"><button class="btn" data-act="addDay" data-d="' + d + '">Chọn học viên khác</button></div>';
@@ -975,7 +1022,7 @@ function editStuSheet(id, mode) {
   h += f('phone', 'SĐT phụ huynh (để Gọi / Zalo)', 'tel', '0901 234 567');
   // học phí: only for Dạy riêng
   h += '<div id="feeBox"' + (editStuSheet.loc ? ' class="hide"' : '') + '><label>Đóng tiền</label><div class="chips" id="pmC">' + pmChips(editStuSheet.pm) + '</div><div class="sub" id="pmHint">' + pmHint(editStuSheet.pm) + '</div>';
-  if (fresh) h += '<div class="row"><div class="grow"><label>Gói đầu tiên: số buổi</label><input id="s_pn" type="number" min="0" value="8"></div><div class="grow"><label>Học phí</label><input id="s_pf" inputmode="numeric" placeholder="1.600.000"></div></div><label class="chk"><input type="checkbox" id="s_pp"' + (editStuSheet.pm === 'pre' ? ' checked' : '') + '> Đã đóng tiền gói này</label>';
+  if (fresh) h += '<div class="row"><div class="grow"><label>Gói đầu tiên: số buổi</label><input id="s_pn" type="number" min="0" value="8"></div><div class="grow"><label>Học phí</label><input id="s_pf" inputmode="numeric" data-money="1" placeholder="1.600.000"></div></div><label class="chk"><input type="checkbox" id="s_pp"' + (editStuSheet.pm === 'pre' ? ' checked' : '') + '> Đã đóng tiền gói này</label>';
   h += '</div>';
   const extra = ['age', 'level', 'job', 'contact', 'addr', 'area', 'maps', 'note', 'makeupDays'].some((k) => s[k]);
   h += '<details class="more"' + (extra ? ' open' : '') + '><summary>Thêm thông tin</summary><div class="row"><div class="grow">' + f('age', 'Tuổi', 'number') + '</div><div class="grow">' + f('level', 'Trình độ', 'text', 'Mới học, Cấp 2…') + '</div></div>' + f('job', 'Nghề nghiệp') + f('contact', 'Liên hệ khác') + f('addr', 'Địa chỉ nhà') + f('area', 'Khu vực ngắn (hiện trên lịch)', 'text', 'Q12, Gò Vấp…') + f('maps', 'Link Google Maps', 'url', 'https://maps.app.goo.gl/…') + f('note', 'Ghi chú (một dòng)') + f('makeupDays', 'Hạn học bù riêng (ngày)', 'number', 'mặc định ' + S().makeupDays) + '</details>';
@@ -990,7 +1037,7 @@ const slotRow = (z) => '<div class="slot" data-w="' + z.wd + '"><b>' + WDL[+z.wd
 function packSheet(id, sid) {
   const p = id ? get('packs', id) : { n: 8, d: today(), pay: payModeOf(stu(sid || UI.sid)) === 'pre' ? 'yes' : 'no', paid: today() };
   const paid = isPaid(p);
-  openSheet(hd(id ? 'Sửa gói học' : 'Gói học mới') + '<div class="row"><div class="grow"><label>Số buổi</label><input id="p_n" type="number" min="1" value="' + esc(p.n) + '"></div><div class="grow"><label>Học phí</label><input id="p_fee" inputmode="numeric" value="' + esc(p.fee || '') + '" placeholder="1.600.000"></div></div>' +
+  openSheet(hd(id ? 'Sửa gói học' : 'Gói học mới') + '<div class="row"><div class="grow"><label>Số buổi</label><input id="p_n" type="number" min="1" value="' + esc(p.n) + '"></div><div class="grow"><label>Học phí</label><input id="p_fee" inputmode="numeric" data-money="1" value="' + esc(moneyIn(p.fee)) + '" placeholder="1.600.000"></div></div>' +
     '<label>Gói bắt đầu từ ngày</label><input id="p_d" type="date" value="' + esc(packDate(p)) + '">' +
     '<label class="chk"><input type="checkbox" id="p_pay"' + (paid ? ' checked' : '') + ' data-chg="paidBox"> Đã đóng tiền</label><div id="paidBox"' + (paid ? '' : ' class="hide"') + '><label>Ngày đóng tiền</label><input id="p_paid" type="date" value="' + esc(p.paid || today()) + '"></div>' +
     '<label>Ghi chú</label><input id="p_note" value="' + esc(p.note || '') + '"><div class="foot">' + (id ? '<button class="btn bad" data-act="delPack" data-id="' + id + '">Xoá</button>' : '') + '<button class="btn" data-act="close">Hủy</button><button class="btn pri" data-act="savePack" data-id="' + (id || '') + '" data-sid="' + esc(sid || '') + '">Lưu</button></div>');
@@ -1006,7 +1053,7 @@ function trialSheet(d) {
 /* a teaching center: hourly rate + fixed payday each month (pay for the whole previous month) */
 function centerSheet(id, from) {
   const c = id ? get('centers', id) : { payday: 10 };
-  openSheet(hd(id ? 'Sửa trung tâm' : 'Trung tâm mới') + '<label>Tên trung tâm *</label><input id="c_name" value="' + esc(c.name || '') + '" placeholder="Trung tâm Âm nhạc …" autofocus><div class="row"><div class="grow"><label>Lương mỗi giờ</label><input id="c_rate" inputmode="numeric" value="' + esc(c.rate || '') + '" placeholder="150.000"></div><div class="grow"><label>Ngày trả lương hằng tháng</label><input id="c_pd" type="number" min="1" max="31" value="' + esc(c.payday || 10) + '"></div></div>' +
+  openSheet(hd(id ? 'Sửa trung tâm' : 'Trung tâm mới') + '<label>Tên trung tâm *</label><input id="c_name" value="' + esc(c.name || '') + '" placeholder="Trung tâm Âm nhạc …" autofocus><div class="row"><div class="grow"><label>Lương mỗi giờ</label><input id="c_rate" inputmode="numeric" data-money="1" value="' + esc(moneyIn(c.rate)) + '" placeholder="150.000"></div><div class="grow"><label>Ngày trả lương hằng tháng</label><input id="c_pd" type="number" min="1" max="31" value="' + esc(c.payday || 10) + '"></div></div>' +
     '<div class="sub">Lương = số giờ dạy (các buổi có mặt, tính từ giờ bắt đầu đến giờ kết thúc) × lương mỗi giờ, cho cả tháng trước, trả vào ngày này của tháng sau.</div>' +
     '<div class="foot">' + (id ? '<button class="btn bad" data-act="centerDel" data-id="' + id + '">Xoá</button>' : '') + '<button class="btn" data-act="' + (from === 'stu' ? 'centerBack' : 'close') + '">Hủy</button><button class="btn pri" data-act="centerSave" data-id="' + (id || '') + '" data-from="' + esc(from || '') + '">Lưu</button></div>');
 }
@@ -1144,6 +1191,7 @@ const ACT = {
   },
   moreTg: () => { UI.more = !UI.more; },
   scv: (d) => { UI.scv = d.v; rerender(); },
+  scday: (d) => stuDaySheet(d.id, d.d),
   scmove: (d) => { if (UI.scv === 'month') { const x = dOf(UI.scd.slice(0, 8) + '01'); x.setMonth(x.getMonth() + +d.n); UI.scd = ymd(x); } else UI.scd = addDays(UI.scd, 7 * +d.n); rerender(); },
   noteLine: (d) => { const s = stu(d.id); askText('Ghi chú · ' + s.name, s.note || '', 'Một dòng ngắn', (v) => { put('students', Object.assign({}, s, { note: v })); }); },
   cmtNew: (d) => cmtSheet(d.sid, '', d.d),
@@ -1169,7 +1217,7 @@ const ACT = {
     const s = Object.assign({}, old || { id: uid(), c: Date.now() }, { name, mon: editStuSheet.mon || 'piano', loc, payMode: editStuSheet.pm || 'pre', reg: v('reg'), start: v('start'), phone: v('phone'), age: v('age'), level: v('level'), job: v('job'), addr: v('addr'), area: v('area'), maps: v('maps'), contact: v('contact'), makeupDays: v('makeupDays'), note: v('note'), slots });
     if (reg) { delete s.trial; s.trialRes = 'yes'; s.trialResAt = today(); }
     put('students', s);
-    if ((!old || reg) && !loc && +v('pn') > 0) { const paid = $('#s_pp') && $('#s_pp').checked; put('packs', { id: uid(), sid: s.id, c: Date.now(), n: +v('pn'), fee: v('pf'), d: v('start') || v('reg') || today(), pay: paid ? 'yes' : 'no', paid: paid ? today() : '' }); }
+    if ((!old || reg) && !loc && +v('pn') > 0) { const paid = $('#s_pp') && $('#s_pp').checked; put('packs', { id: uid(), sid: s.id, c: Date.now(), n: +v('pn'), fee: feeVal(v('pf')), d: v('start') || v('reg') || today(), pay: paid ? 'yes' : 'no', paid: paid ? today() : '' }); }
     if (!old) ensureCodes();
     closeSheet(false); toast(reg ? 'Đã đăng ký học cho ' + name : 'Đã lưu ' + name);
   },
@@ -1189,20 +1237,20 @@ const ACT = {
     const c = get('centers', d.id), w = centerWork(d.id, d.m), r = payRec(d.id, d.m);
     openSheet(hd(esc(c.name) + ' · lương ' + ymName(d.m)) + '<div class="kvs"><div class="kv"><span>Số buổi</span><b>' + w.n + '</b></div><div class="kv"><span>Giờ dạy</span><b>' + fmtH(w.h) + '</b></div><div class="kv"><span>Lương mỗi giờ</span><b>' + money(c.rate || '0') + '</b></div><div class="kv"><span>Thành tiền</span><b>' + money(w.amt || '0') + '</b></div><div class="kv"><span>Ngày trả</span><b>' + dmy(payDay(c, d.m)) + '</b></div></div>' +
       (r ? '<div class="banner ok">Đã nhận ' + money(r.amt || w.amt) + ' ngày ' + dmy(r.rec) + '</div><div class="foot"><button class="btn bad" data-act="payUndo" data-id="' + d.id + '" data-m="' + d.m + '">Bỏ đánh dấu</button><button class="btn pri" data-act="close">Xong</button></div>'
-        : '<div class="row"><div class="grow"><label>Số tiền nhận</label><input id="cpA" inputmode="numeric" value="' + w.amt + '"></div><div class="grow"><label>Ngày nhận</label><input type="date" id="cpD" value="' + today() + '"></div></div><div class="foot"><button class="btn" data-act="close">Đóng</button><button class="btn pri" data-act="payOk" data-id="' + d.id + '" data-m="' + d.m + '">Đã nhận lương</button></div>'), null, 'small');
+        : '<div class="row"><div class="grow"><label>Số tiền nhận</label><input id="cpA" inputmode="numeric" data-money="1" value="' + moneyIn(w.amt) + '"></div><div class="grow"><label>Ngày nhận</label><input type="date" id="cpD" value="' + today() + '"></div></div><div class="foot"><button class="btn" data-act="close">Đóng</button><button class="btn pri" data-act="payOk" data-id="' + d.id + '" data-m="' + d.m + '">Đã nhận lương</button></div>'), null, 'small');
   },
   payOk: (d) => { put('pays', { id: d.id + '|' + d.m, cid: d.id, m: d.m, amt: num($('#cpA').value), rec: $('#cpD').value || today() }); closeSheet(false); toast('Đã ghi nhận lương'); },
   payUndo: (d) => { del('pays', d.id + '|' + d.m); closeSheet(false); },
   centerEdit: (d) => {
     if (d.from !== 'stu') return centerSheet(d.id || '');
     if ($('#ncBox')) return $('#nc_name').focus();
-    $('#locC').insertAdjacentHTML('afterend', '<div class="card inl" id="ncBox"><b>Trung tâm mới</b><input id="nc_name" placeholder="Tên trung tâm"><div class="row"><div class="grow"><label>Lương mỗi giờ</label><input id="nc_rate" inputmode="numeric" placeholder="150.000"></div><div class="grow"><label>Ngày trả lương</label><input id="nc_pd" type="number" min="1" max="31" value="10"></div></div><div class="foot fl"><button class="btn sm pri" data-act="centerSave" data-from="stu">Thêm trung tâm</button></div></div>');
+    $('#locC').insertAdjacentHTML('afterend', '<div class="card inl" id="ncBox"><div class="hd"><b>Trung tâm mới</b><button class="ic sm" data-act="centerCancel" title="Đóng">' + I.x + '</button></div><input id="nc_name" placeholder="Tên trung tâm"><div class="row"><div class="grow"><label>Lương mỗi giờ</label><input id="nc_rate" inputmode="numeric" data-money="1" placeholder="150.000"></div><div class="grow"><label>Ngày trả lương</label><input id="nc_pd" type="number" min="1" max="31" value="10"></div></div><div class="foot fl"><button class="btn sm" data-act="centerCancel">Huỷ</button><button class="btn sm pri" data-act="centerSave" data-from="stu">Thêm trung tâm</button></div></div>');
     $('#nc_name').focus();
   },
   centerSave: (d) => {
     const inl = d.from === 'stu', g = (k) => ($('#' + (inl ? 'nc_' : 'c_') + k) || {}).value || '';
     const name = g('name').trim(); if (!name) return toast('Nhập tên trung tâm.');
-    const c = Object.assign({}, d.id ? get('centers', d.id) : { id: uid(), c: Date.now() }, { name, rate: g('rate').trim(), payday: Math.min(31, Math.max(1, +g('pd') || 10)) });
+    const c = Object.assign({}, d.id ? get('centers', d.id) : { id: uid(), c: Date.now() }, { name, rate: feeVal(g('rate')), payday: Math.min(31, Math.max(1, +g('pd') || 10)) });
     put('centers', c);
     if (inl) { $('#ncBox').remove(); ACT.locPick({ l: c.id }); toast('Đã thêm ' + name); } else { closeSheet(false); toast('Đã lưu ' + name); }
   },
@@ -1219,11 +1267,12 @@ const ACT = {
   trialYes: (d) => editStuSheet(d.id, 'reg'),
   trialNo: (d) => { const s = stu(d.id); askYes('<h3>' + esc(s.name) + ' không học?</h3><p class="sub">Chuyển sang Ngưng học. Thông tin vẫn giữ.</p>', 'Không học', () => { const x = Object.assign({}, s, { off: today(), trialRes: 'no', trialResAt: today() }); put('students', x); }); },
   addMenu: () => openSheet(hd('Thêm') + '<div class="choose2"><button class="ch2" data-act="editStu"><b>Học viên mới</b><span class="sub">Lịch học, gói buổi, học phí</span></button><button class="ch2" data-act="trialNew"><b>Học thử</b><span class="sub">Chỉ tên, SĐT phụ huynh, giờ học thử</span></button></div>', null, 'small'),
-  locPick: (d) => { editStuSheet.loc = d.l; $('#locC').innerHTML = locChips(d.l); $('#feeBox').classList.toggle('hide', !!d.l); },
+  centerCancel: () => { const b = $('#ncBox'); if (b) b.remove(); },
+  locPick: (d) => { const nb = $('#ncBox'); if (nb) nb.remove(); editStuSheet.loc = d.l || ''; $('#locC').innerHTML = locChips(d.l); $('#feeBox').classList.toggle('hide', !!d.l); },
   pmPick: (d) => { editStuSheet.pm = d.v; $('#pmC').innerHTML = pmChips(d.v); $('#pmHint').textContent = pmHint(d.v); const pp = $('#s_pp'); if (pp) pp.checked = d.v === 'pre'; },
   packPaid: (d) => { const p = get('packs', d.id); askText('Đã thu học phí · ngày', today(), 'yyyy-mm-dd', () => {}); const i = $('#askIn'); if (i) { i.type = 'date'; i.value = today(); } askText.done = (v) => { put('packs', Object.assign({}, p, { pay: 'yes', paid: /^\d{4}-\d\d-\d\d$/.test(v) ? v : today() })); toast('Đã ghi nhận đóng tiền'); rerender(); }; },
   editPack: (d) => packSheet(d.id || '', d.sid || ''),
-  savePack: (d) => { const n = +$('#p_n').value; if (!n) return toast('Nhập số buổi.'); const paid = $('#p_pay').checked; const p = Object.assign({}, d.id ? get('packs', d.id) : { id: uid(), sid: d.sid || UI.sid, c: Date.now() }, { n, fee: $('#p_fee').value.trim(), d: $('#p_d').value, pay: paid ? 'yes' : 'no', paid: paid ? $('#p_paid').value || today() : '', note: $('#p_note').value.trim() }); put('packs', p); closeSheet(false); },
+  savePack: (d) => { const n = +$('#p_n').value; if (!n) return toast('Nhập số buổi.'); const paid = $('#p_pay').checked; const p = Object.assign({}, d.id ? get('packs', d.id) : { id: uid(), sid: d.sid || UI.sid, c: Date.now() }, { n, fee: feeVal($('#p_fee').value), d: $('#p_d').value, pay: paid ? 'yes' : 'no', paid: paid ? $('#p_paid').value || today() : '', note: $('#p_note').value.trim() }); put('packs', p); closeSheet(false); },
   delPack: (d) => askYes('<h3>Xoá gói học này?</h3>', 'Xoá', () => del('packs', d.id), 1),
   addSong: (d) => { const i = document.querySelector('[data-song-new="' + d.sid + '"]'); const name = i.value.trim(); if (!name) return; put('songs', { id: uid(), sid: d.sid, name, status: 'new' }); UI.more = true; rerender(); },
   songSt: (d) => { const z = get('songs', d.id); const nx = { new: 'doing', doing: 'done', done: 'new' }[z.status || 'new']; put('songs', Object.assign({}, z, { status: nx })); UI.more = true; rerender(); },
@@ -1289,6 +1338,11 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('input', (e) => {
   const el = e.target;
+  if (el.dataset.money) { // keep the caret after the same digit while dots come and go
+    const v = el.value, pos = el.selectionStart == null ? v.length : el.selectionStart, nd = v.slice(0, pos).replace(/\D/g, '').length, f = moneyIn(v);
+    if (f !== v) { el.value = f; let i = 0, k = 0; while (i < f.length && k < nd) { if (/\d/.test(f[i])) k++; i++; } try { el.setSelectionRange(i, i); } catch (er) { /* type=number etc. */ } }
+    return;
+  }
   if (el.dataset.in) { UI[el.dataset.in] = el.value; clearTimeout(document.t); document.t = setTimeout(() => { rerender(); const i = document.querySelector('[data-in="' + el.dataset.in + '"]'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250); }
 });
 document.addEventListener('change', (e) => {
@@ -1469,7 +1523,7 @@ function gemFacts() {
   if (S().gemMoney !== false) { // totals only: no names, nothing about who owes what
     const ym = today().slice(0, 7), tong = (m) => { const a = monthStats(m); return { hoc_phi_da_thu: a.priv, luong_trung_tam_theo_gio_day: a.ctr, buoi_da_day: a.taught }; };
     const op = owedParents(), oc = owedCenters();
-    out.tien_tong = { thang_nay: Object.assign({ thang: ym }, tong(ym)), thang_truoc: Object.assign({ thang: ymAdd(ym, -1) }, tong(ymAdd(ym, -1))), so_khoan_chua_thu: op.length + oc.length, tong_chua_thu: op.reduce((n, x) => n + x.amt, 0) + oc.reduce((n, x) => n + x.w.amt, 0) };
+    out.tien_tong = { thang_nay: Object.assign({ thang: ym }, tong(ym)), thang_truoc: Object.assign({ thang: ymAdd(ym, -1) }, tong(ymAdd(ym, -1))), luong_trung_tam_du_kien_thang_nay: live('centers').reduce((n, c) => n + centerPlan(c.id, ym).proj, 0), so_khoan_chua_thu: op.length + oc.length, tong_chua_thu: op.reduce((n, x) => n + x.amt, 0) + oc.reduce((n, x) => n + x.w.amt, 0) };
   }
   return out;
 }
