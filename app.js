@@ -158,10 +158,11 @@ function merge(remote) {
   }
   return { up, down };
 }
-function queueSync(ms = 3000) { if (DEMO || !sst().folderId) return; clearTimeout(queueSync.t); queueSync.t = setTimeout(sync, ms); }
+function queueSync(ms = 3000) { if (DEMO || !sst().folderId) return; SY.q = true; clearTimeout(queueSync.t); queueSync.t = setTimeout(sync, ms); }
 async function sync(interactive) {
   if (DEMO) return;
   const st = sst(); if (!st.folderId) return;
+  SY.q = false;
   if (SY.busy) { SY.again = true; return; }
   SY.busy = true; syncUi();
   try {
@@ -172,8 +173,9 @@ async function sync(interactive) {
     }
     const rev = REV;
     if (!st.fileId) {
-      const f = await createFile(fileName(), st.folderId, JSON.stringify(D));
-      Object.assign(st, { fileId: f.id, mod: f.modifiedTime, synced: rev });
+      const body = JSON.stringify(D), snap = maxU();
+      const f = await createFile(fileName(), st.folderId, body);
+      Object.assign(st, { fileId: f.id, mod: f.modifiedTime, synced: rev, okU: snap });
     } else {
       const m = await api('files/' + st.fileId + '?fields=modifiedTime,trashed&supportsAllDrives=true');
       let up = (st.synced || 0) < rev, down = false;
@@ -183,8 +185,9 @@ async function sync(interactive) {
         const r = merge(remote); up = r.up || !remote; down = r.down; st.mod = m.modifiedTime;
         if (down) { saveLocal(); }
       }
-      if (up) { const f = await updateFile(st.fileId, JSON.stringify(D)); st.mod = f.modifiedTime; }
-      st.synced = rev;
+      const body = up ? JSON.stringify(D) : '', snap = maxU();
+      if (up) { const f = await updateFile(st.fileId, body); st.mod = f.modifiedTime; }
+      st.synced = rev; st.okU = snap;
       if (down) { ensureCodes(); migrate(); if (!sheetOpen()) rerender(); notices(); widgetPush(); }
     }
     st.last = Date.now(); SY.err = ''; SY.need = false; sstSave(st);
@@ -195,11 +198,41 @@ async function sync(interactive) {
     if (SY.again) { SY.again = false; queueSync(500); }
   }
 }
-function syncUi() { const b = $('#syncBtn'); if (b) { b.outerHTML = syncBtn(); } const bar = $('#signBar'); if (bar) bar.classList.toggle('hide', !SY.need); }
+/* what is still waiting for Drive: every record changed after the last good upload (st.okU) */
+function maxU() { let m = 0; for (const c of COLS) for (const r of Object.values(D[c] || {})) if (r && r.u > m) m = r.u; return m; }
+const okU = () => sst().okU || 0;
+const pendRec = (r) => !DEMO && !!sst().folderId && !!r && (r.u || 0) > okU();
+function pendList() { const out = [], k = okU(); if (DEMO || !sst().folderId) return out; for (const c of COLS) for (const r of Object.values(D[c] || {})) if (r && (r.u || 0) > k) out.push({ c, r }); return out; }
+/* small status line on a Note: "Đang gửi…" while it waits for Drive, red "Chưa gửi được" after a failure, nothing once it is on Drive */
+function noteSync(n) { if (!pendRec(n)) return ''; return !SY.busy && !SY.q && (SY.err || SY.need) ? '<span class="nsy bad" data-act="syncNow" title="Bấm để gửi lại">Chưa gửi được</span>' : '<span class="nsy">Đang gửi…</span>'; }
+function noteSyncRefresh() {
+  document.querySelectorAll('[data-nsy]').forEach((el) => { el.innerHTML = noteSync(get('notes', el.dataset.nsy)); });
+  const e = $('#nSaved'); if (e && noteSheet.id) { const n = get('notes', noteSheet.id); e.innerHTML = n ? noteSync(n) : ''; }
+  if ($('#syncPanel')) syncPanelFill();
+}
+function syncPanelFill() {
+  const el = $('#syncPanel'); if (!el) return;
+  const st = sst(), pl = pendList(), by = {}, NM = { notes: 'Note', att: 'Điểm danh', students: 'Học viên', packs: 'Gói học', extra: 'Buổi lẻ, học bù', songs: 'Bài học', tabs: 'Tab Note', set: 'Cài đặt', cmts: 'Nhận xét' };
+  pl.forEach(({ c }) => (by[c] = (by[c] || 0) + 1));
+  const chatP = CH.mine && CH.mine.pend;
+  let h = '';
+  if (DEMO) h = '<div class="sub">Bản thử: dữ liệu mẫu, không đồng bộ.</div>';
+  else if (!st.folderId) h = '<div class="banner bad">Chưa chọn thư mục trên Google Drive.</div>';
+  else {
+    const stt = SY.busy || SY.q ? '<span class="nsy">Đang đồng bộ…</span>' : SY.need ? '<span class="red">Cần đăng nhập lại Google</span>' : SY.err ? '<span class="red">Chưa gửi được: ' + esc(SY.err) + '</span>' : (pl.length || chatP) ? '<span class="nsy">Đang chờ gửi</span>' : '<span class="okt">Đã đồng bộ hết</span>';
+    h += '<div class="kv"><span>Trạng thái</span><b>' + stt + '</b></div>';
+    h += '<div class="kv"><span>Lần đồng bộ gần nhất</span><b>' + (st.last ? hm(st.last) + ', ' + dm(ymd(new Date(st.last))) : 'chưa có') + '</b></div>';
+    h += '<div class="kv"><span>Chưa lên Drive</span><b>' + (pl.length || chatP ? Object.keys(by).map((c) => (NM[c] || c) + ' ' + by[c]).concat(chatP ? ['Tin nhắn chat'] : []).join(', ') : 'không có') + '</b></div>';
+    h += '<div class="kv"><span>Thư mục</span><b>' + esc(st.folderName || '–') + '</b></div>';
+  }
+  h += '<div class="foot"><button class="btn" data-act="close">Đóng</button>' + (DEMO || !st.folderId ? '' : '<button class="btn pri" data-act="syncNow"' + (SY.busy ? ' disabled' : '') + '>Đồng bộ ngay</button>') + '</div>';
+  el.innerHTML = h;
+}
+function syncUi() { noteSyncRefresh(); const b = $('#syncBtn'); if (b) { b.outerHTML = syncBtn(); } const bar = $('#signBar'); if (bar) bar.classList.toggle('hide', !SY.need); }
 function syncBtn() {
   if (DEMO) return '<button id="syncBtn" class="ic sync" title="Bản thử">' + I.cloud + '</button>';
   const ic = SY.busy ? I.sync : SY.need || SY.err ? I.alert : I.cloudOk, t = SY.busy ? 'Đang đồng bộ' : SY.need ? 'Cần đăng nhập' : SY.err ? 'Lỗi đồng bộ' : 'Đã đồng bộ';
-  return '<button id="syncBtn" class="ic sync' + (SY.busy ? ' spin' : '') + (SY.err || SY.need ? ' err' : '') + '" data-act="goSettings" title="' + t + '">' + ic + '</button>';
+  return '<button id="syncBtn" class="ic sync' + (SY.busy ? ' spin' : '') + (SY.err || SY.need ? ' err' : '') + '" data-act="syncPanel" title="' + t + '">' + ic + '</button>';
 }
 
 /* ---------- lessons, counting, make-ups ---------- */
@@ -214,13 +247,13 @@ function occsOn(ds) {
       out.push({ k, sid: s.id, d: ds, t: sl.t, dur: +sl.dur || 60, a });
     }
   }
-  for (const a of live('att')) if (a.moveTo && a.moveTo.d === ds && stu(a.sid)) out.push({ k: a.id, sid: a.sid, d: ds, t: a.moveTo.t, dur: a.dur || 60, a, moved: 1 });
-  for (const x of live('extra')) if (x.d === ds && stu(x.sid)) out.push({ k: 'x:' + x.id, sid: x.sid, d: ds, t: x.t, dur: +x.dur || 60, a: get('att', 'x:' + x.id), x });
+  for (const a of live('att')) if (a.moveTo && a.moveTo.d === ds && stu(a.sid)) { const [, od, ot] = a.id.split('|'); out.push({ k: a.id, sid: a.sid, d: ds, t: a.moveTo.t, dur: a.dur || 60, a, moved: 1, od, ot }); }
+  for (const x of live('extra')) if (x.d === ds && stu(x.sid)) out.push(Object.assign({ k: 'x:' + x.id, sid: x.sid, d: ds, t: x.t, dur: +x.dur || 60, a: get('att', 'x:' + x.id), x }, x.od ? { moved: 1, od: x.od, ot: x.ot } : {}));
   return out.sort((a, b) => a.t.localeCompare(b.t));
 }
 function occByKey(k) {
   const a = get('att', k);
-  if (k.startsWith('x:')) { const x = get('extra', k.slice(2)); return x ? { k, sid: x.sid, d: x.d, t: x.t, dur: +x.dur || 60, a, x } : null; }
+  if (k.startsWith('x:')) { const x = get('extra', k.slice(2)); return x ? Object.assign({ k, sid: x.sid, d: x.d, t: x.t, dur: +x.dur || 60, a, x }, x.od ? { moved: 1, od: x.od, ot: x.ot } : {}) : null; }
   const [sid, d, t] = k.split('|'); const s = stu(sid); if (!s) return null;
   const sl = (s.slots || []).find((z) => z.t === t) || {};
   return a && a.moveTo ? { k, sid, d: a.moveTo.d, t: a.moveTo.t, dur: a.dur || +sl.dur || 60, a, moved: 1, od: d, ot: t } : { k, sid, d, t, dur: +sl.dur || 60, a };
@@ -466,7 +499,7 @@ function viewCal() {
 /* ---------- Điểm danh ---------- */
 function attCard(o) {
   const s = stu(o.sid), st = stOf(o), m = MON[monOf(s)].c, abs = st === 'excused' ? 'Có phép' : st === 'absent' ? 'Không phép' : '';
-  const tag = (o.x && o.x.mkOf ? ' · học bù' : o.x ? ' · buổi lẻ' : '') + (o.moved ? ' · đã dời' : '');
+  const tag = (o.x && o.x.mkOf ? ' · học bù' : o.x ? ' · buổi lẻ' : '') + (o.moved && o.od ? ' · dời từ ' + WD[dOf(o.od).getDay()] + ' ' + dm(o.od) : o.moved ? ' · đã dời' : '');
   return '<div class="ac st-' + st + (UI.sid === s.id ? ' sel' : '') + '" style="--m:' + m + '" data-act="openStu" data-id="' + s.id + '"><span class="bar"></span><div class="grow"><div class="nm">' + esc(s.name) + '</div><div class="sub">' + o.t + ' · ' + MON[monOf(s)].n + esc(tag) + (s.area ? ' · ' + esc(s.area) : '') + '</div></div>' +
     (st === 'cancel' ? '<button class="btn sm" data-act="uncancel" data-k="' + esc(o.k) + '">Đã hủy · Bỏ hủy</button>' :
       '<button class="tick' + (st === 'present' ? ' on' : '') + '" data-act="attTick" data-k="' + esc(o.k) + '" title="Có mặt" aria-label="Có mặt">' + I.att + '</button><button class="dd' + (abs ? ' on ' + st : '') + '" data-act="absMenu" data-k="' + esc(o.k) + '">' + (abs || 'Vắng') + I.down + '</button>') +
@@ -571,7 +604,7 @@ function viewNotes() {
   b += '<div class="tabs" id="tabs"><button class="' + (UI.ntab === 'all' ? 'on' : '') + '" data-act="ntab" data-id="all">Tất cả</button>' + tabs.map((t) => '<button draggable="true" class="' + (UI.ntab === t.id ? 'on' : '') + '" data-act="ntab" data-id="' + t.id + '">' + esc(t.name) + '</button>').join('') + '<button class="addt" data-act="addTab" title="Thêm tab">' + I.plus + '</button></div>';
   if (tabs.length) b += '<div class="sub hint">Giữ (hoặc bấm chuột phải) một tab để đổi tên hoặc xoá, kéo để đổi chỗ.</div>';
   b += '<button class="newnote" data-act="editNote">' + I.plus + ' Viết note…</button>';
-  b += notes.length ? '<div class="ngrid">' + notes.map((n) => { const t = get('tabs', n.tab); const ti = n.title || ''; const bd = n.body || ''; return '<button class="ncard" data-act="editNote" data-id="' + n.id + '">' + (ti ? '<b>' + esc(ti) + '</b>' : '') + (bd ? '<div class="npv">' + esc(bd) + '</div>' : '') + (!ti && !bd ? '<div class="sub">Note trống</div>' : '') + '<div class="nft">' + (t && UI.ntab === 'all' ? '<span class="tg">' + esc(t.name) + '</span>' : '') + '<small>' + dm(ymd(new Date(n.u))) + '</small></div></button>'; }).join('') + '</div>' : '<div class="none">Chưa có Note nào' + (ql ? ' khớp với tìm kiếm' : '') + '.</div>';
+  b += notes.length ? '<div class="ngrid">' + notes.map((n) => { const t = get('tabs', n.tab); const ti = n.title || ''; const bd = n.body || ''; return '<button class="ncard" data-act="editNote" data-id="' + n.id + '">' + (ti ? '<b>' + esc(ti) + '</b>' : '') + (bd ? '<div class="npv">' + esc(bd) + '</div>' : '') + (!ti && !bd ? '<div class="sub">Note trống</div>' : '') + '<div class="nft">' + (t && UI.ntab === 'all' ? '<span class="tg">' + esc(t.name) + '</span>' : '') + '<span data-nsy="' + n.id + '">' + noteSync(n) + '</span><small>' + dm(ymd(new Date(n.u))) + '</small></div></button>'; }).join('') + '</div>' : '<div class="none">Chưa có Note nào' + (ql ? ' khớp với tìm kiếm' : '') + '.</div>';
   return { title: 'Note của tôi', body: b, after2: wireTabs };
 }
 
@@ -658,7 +691,7 @@ function sesSheet(k) {
   const o = occByKey(k); if (!o) return;
   const s = stu(o.sid), st = stOf(o), c = counts(o.sid), a = o.a || {};
   let h = hd(esc(s.name));
-  h += '<div class="sub">' + fullDate(o.d) + ' · ' + o.t + ' (' + o.dur + ' phút)' + (s.area ? ' · ' + esc(s.area) : '') + (o.moved ? ' · dời từ ' + dm(o.od) + ' ' + o.ot : '') + '</div>';
+  h += '<div class="sub">' + fullDate(o.d) + ' · ' + o.t + ' (' + o.dur + ' phút)' + (s.area ? ' · ' + esc(s.area) : '') + '</div>' + (o.moved && o.od ? '<div class="banner mv">Dời từ ' + WDL[dOf(o.od).getDay()] + ', ' + dm(o.od) + ' · ' + o.ot + ' <button class="btn sm" data-act="unmove" data-k="' + esc(k) + '">Đưa về ngày cũ</button></div>' : '');
   h += '<div class="row chipsrow"><span class="tg">Còn ' + c.left + '/' + c.total + ' buổi</span>' + (o.x && o.x.mkOf ? '<span class="tg yel">Buổi học bù</span>' : '') + (s.maps ? '<a class="tg" href="' + esc(s.maps) + '" target="_blank" rel="noopener">Bản đồ</a>' : '') + '<button class="tg link" data-act="openStu" data-id="' + s.id + '">Trang học viên ›</button></div>';
   h += '<div class="att3">' + ['present', 'absent', 'excused'].map((x) => '<button class="' + x + (st === x ? ' on' : '') + '" data-act="att" data-k="' + esc(k) + '" data-st="' + x + '">' + ST[x] + '</button>').join('') + '</div>';
   if (st === 'excused' && a.mk) h += '<div class="banner">Chờ học bù, hạn ' + dmy(a.mk.due) + (a.mk.ded ? ' · đã trừ buổi' : '') + '</div>';
@@ -683,7 +716,7 @@ function addSesSheet(d, sid, mkOf) {
 }
 const usualTime = (sid) => { const s = sid && stu(sid); return s && s.slots && s.slots[0] ? s.slots[0].t : ''; };
 /* "＋ Thêm vào ngày này" (Điểm danh): pick a student, then a one-off lesson, a make-up, or move one of their lessons here */
-function addDaySheet(d, sid) {
+function addDaySheet(d, sid, mode) {
   if (!sid) {
     const studs = live('students').filter((s) => !s.off).sort((a, b) => a.name.localeCompare(b.name, 'vi'));
     if (!studs.length) return toast('Thêm học viên trước.');
@@ -693,11 +726,22 @@ function addDaySheet(d, sid) {
   }
   const s = stu(sid), mks = makeups(sid).filter((m) => !m.plan);
   const movable = []; for (let i = -14; i <= 21; i++) { const ds = addDays(d, i); if (ds === d) continue; for (const o of occsOn(ds)) if (o.sid === sid && !o.x && !stOf(o)) movable.push(o); }
-  let h = hd(esc(s.name) + ' · ' + fullDate(d)) + '<div class="row"><div class="grow"><label>Giờ</label><input type="time" id="adT" value="' + (usualTime(sid) || '17:00') + '"></div><div class="w90"><label>Phút</label><input type="number" id="adM" value="' + ((s.slots && s.slots[0] && s.slots[0].dur) || 60) + '"></div></div>';
-  h += '<div class="opt"><b>Buổi lẻ</b><div class="sub">Học thêm một buổi ngày này (trừ 1 buổi khi điểm danh).</div><button class="btn pri" data-act="adExtra" data-d="' + d + '" data-id="' + sid + '">Thêm buổi lẻ</button></div>';
-  h += '<div class="opt"><b>Học bù</b><div class="sub">Bù cho một buổi nghỉ có phép.</div>' + (mks.length ? mks.map((m) => { const o = occByKey(m.a.id); return '<button class="btn" data-act="adMk" data-d="' + d + '" data-id="' + sid + '" data-k="' + esc(m.a.id) + '">Bù buổi ' + (o ? WD[dOf(o.d).getDay()] + ' ' + dm(o.d) : '') + ' (hạn ' + dm(m.due) + ')</button>'; }).join('') : '<div class="sub">Không có buổi nào chờ học bù.</div>') + '</div>';
-  h += '<div class="opt"><b>Dời buổi sang ngày này</b><div class="sub">Chọn buổi trong lịch muốn dời.</div>' + (movable.length ? movable.map((o) => '<button class="btn" data-act="adMove" data-d="' + d + '" data-k="' + esc(o.k) + '">' + WD[dOf(o.d).getDay()] + ' ' + dm(o.d) + ' ' + o.t + '</button>').join('') : '<div class="sub">Không có buổi nào gần ngày này để dời.</div>') + '</div>';
-  h += '<div class="foot"><button class="btn" data-act="addDay" data-d="' + d + '">Chọn học viên khác</button></div>';
+  const time = '<div class="row"><div class="grow"><label>Giờ</label><input type="time" id="adT" value="' + (usualTime(sid) || '17:00') + '"></div><div class="w90"><label>Phút</label><input type="number" id="adM" value="' + ((s.slots && s.slots[0] && s.slots[0].dur) || 60) + '"></div></div>';
+  const back = (txt) => '<div class="foot"><button class="btn" data-act="adStu" data-d="' + d + '" data-id="' + sid + '">' + txt + '</button></div>';
+  let h = hd(esc(s.name) + ' · ' + fullDate(d));
+  if (!mode) { // step 1: only the choice
+    h += '<div class="sub">Thêm buổi gì cho ngày này?</div><div class="choose2">' +
+      '<button class="ch2" data-act="adMode" data-d="' + d + '" data-id="' + sid + '" data-m="x"><b>Buổi lẻ</b><span class="sub">Học thêm một buổi, trừ 1 buổi khi điểm danh</span></button>' +
+      '<button class="ch2" data-act="adMode" data-d="' + d + '" data-id="' + sid + '" data-m="mk"><b>Học bù</b><span class="sub">' + (mks.length ? mks.length + ' buổi đang chờ bù' : 'Không có buổi nào chờ bù') + '</span></button></div>' +
+      (movable.length ? '<button class="btn ghost wide" data-act="adMode" data-d="' + d + '" data-id="' + sid + '" data-m="mv">Dời một buổi trong lịch sang ngày này</button>' : '') +
+      '<div class="foot"><button class="btn" data-act="addDay" data-d="' + d + '">Chọn học viên khác</button></div>';
+  } else if (mode === 'x') {
+    h += '<div class="steplb">Buổi lẻ</div>' + time + '<div class="foot"><button class="btn" data-act="adStu" data-d="' + d + '" data-id="' + sid + '">Quay lại</button><button class="btn pri" data-act="adExtra" data-d="' + d + '" data-id="' + sid + '">Thêm buổi lẻ</button></div>';
+  } else if (mode === 'mk') {
+    h += '<div class="steplb">Học bù</div>' + (mks.length ? time + '<label>Bù cho buổi nào?</label><div class="menu">' + mks.map((m) => { const o = occByKey(m.a.id); return '<button class="btn" data-act="adMk" data-d="' + d + '" data-id="' + sid + '" data-k="' + esc(m.a.id) + '">Buổi ' + (o ? WD[dOf(o.d).getDay()] + ' ' + dm(o.d) : '') + ' · hạn ' + dm(m.due) + '</button>'; }).join('') + '</div>' : '<div class="none">Không có buổi nghỉ có phép nào đang chờ học bù.</div>') + back('Quay lại');
+  } else {
+    h += '<div class="steplb">Dời buổi sang ngày này</div><label>Giờ ở ngày mới</label><input type="time" id="adT" value="' + (usualTime(sid) || '17:00') + '"><input type="hidden" id="adM" value=""><label>Chọn buổi muốn dời</label><div class="menu">' + movable.map((o) => '<button class="btn" data-act="adMove" data-d="' + d + '" data-k="' + esc(o.k) + '">' + WD[dOf(o.d).getDay()] + ' ' + dm(o.d) + ' · ' + o.t + '</button>').join('') + '</div>' + back('Quay lại');
+  }
   openSheet(h);
 }
 function editStuSheet(id) {
@@ -726,9 +770,9 @@ function noteSheet(id) {
   const n = id ? get('notes', id) : { tab: UI.ntab === 'all' ? '' : UI.ntab };
   const tabs = live('tabs').sort((a, b) => (a.o || 0) - (b.o || 0));
   const nid = id || uid(); noteSheet.id = nid;
-  openSheet('<div class="ned"><div class="hd"><button class="ic" data-act="close" title="Xong">' + I.back + '</button><select id="n_tab"><option value="">Không có tab</option>' + tabs.map((t) => '<option value="' + t.id + '"' + (n.tab === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select><span class="sub" id="nSaved"></span>' + micBtn('n_b') + '<button class="ic" data-act="delNote" data-id="' + nid + '" title="Xoá">' + I.trash + '</button></div><input id="n_t" class="ntitle" placeholder="Tiêu đề" value="' + esc(n.title || '') + '"><textarea id="n_b" class="nbody" placeholder="Viết gì đó…"' + (id ? '' : ' autofocus') + '>' + esc(n.body || '') + '</textarea></div>', saveNote, 'full');
-  const sv = () => { clearTimeout(noteSheet.t); noteSheet.t = setTimeout(() => { saveNote(); const e = $('#nSaved'); if (e) e.textContent = 'Đã lưu'; }, 500); };
-  ['n_t', 'n_b'].forEach((x) => ($('#' + x).oninput = () => { const e = $('#nSaved'); if (e) e.textContent = ''; sv(); }));
+  openSheet('<div class="ned"><div class="hd"><button class="ic" data-act="close" title="Xong">' + I.back + '</button><select id="n_tab"><option value="">Không có tab</option>' + tabs.map((t) => '<option value="' + t.id + '"' + (n.tab === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select><span class="sub" id="nSaved">' + (id ? noteSync(n) : '') + '</span>' + micBtn('n_b') + '<button class="ic" data-act="delNote" data-id="' + nid + '" title="Xoá">' + I.trash + '</button></div><input id="n_t" class="ntitle" placeholder="Tiêu đề" value="' + esc(n.title || '') + '"><textarea id="n_b" class="nbody" placeholder="Viết gì đó…"' + (id ? '' : ' autofocus') + '>' + esc(n.body || '') + '</textarea></div>', saveNote, 'full');
+  const sv = () => { clearTimeout(noteSheet.t); noteSheet.t = setTimeout(() => { saveNote(); noteSyncRefresh(); }, 500); };
+  ['n_t', 'n_b'].forEach((x) => ($('#' + x).oninput = () => { sv(); }));
   $('#n_tab').onchange = sv;
 }
 function saveNote() {
@@ -785,6 +829,19 @@ const ACT = {
   addSes: (d) => addSesSheet(d.d || UI.cd, ''),
   addDay: (d) => addDaySheet(d.d || UI.ad, ''),
   adStu: (d) => addDaySheet(d.d, d.id),
+  adMode: (d) => addDaySheet(d.d, d.id, d.m),
+  unmove: (d) => {
+    const o = occByKey(d.k); if (!o || !o.moved) return;
+    const back = () => {
+      const o2 = occByKey(d.k); if (!o2) return;
+      if (o2.x) { const x = Object.assign({}, o2.x, { d: o2.od, t: o2.ot }); delete x.od; delete x.ot; put('extra', x); }
+      else { const a = Object.assign({}, get('att', d.k)); delete a.moveTo; delete a.dur; a.d0 = o2.od; put('att', a); }
+      closeSheet(false); toast('Đã đưa về ' + dm(o2.od) + ' ' + o2.ot); rerender();
+    };
+    const st = stOf(o);
+    if (st && st !== 'cancel') return askYes('<h3>Đưa về ngày cũ?</h3><p>Buổi này đã điểm danh <b>' + ST[st] + '</b> ở ngày ' + dm(o.d) + '.</p><p class="sub">Đưa về ' + WDL[dOf(o.od).getDay()] + ', ' + dm(o.od) + ' ' + o.ot + ' thì điểm danh cũng đi theo sang ngày cũ.</p>', 'Đưa về', back);
+    back();
+  },
   adExtra: (d) => { const t = $('#adT').value; if (!t) return toast('Chọn giờ.'); put('extra', { id: uid(), sid: d.id, d: d.d, t, dur: +$('#adM').value || 60 }); closeSheet(false); toast('Đã thêm buổi lẻ ' + dm(d.d) + ' ' + t); },
   adMk: (d) => { const t = $('#adT').value; if (!t) return toast('Chọn giờ.'); put('extra', { id: uid(), sid: d.id, d: d.d, t, dur: +$('#adM').value || 60, mkOf: d.k }); closeSheet(false); toast('Đã xếp học bù ' + dm(d.d) + ' ' + t); },
   adMove: (d) => { const t = $('#adT').value; if (!t) return toast('Chọn giờ.'); const o = occByKey(d.k); const a = Object.assign({ id: d.k, sid: o.sid }, get('att', d.k) || {}); a.moveTo = { d: d.d, t }; a.dur = +$('#adM').value || o.dur; a.d0 = d.d; put('att', a); closeSheet(false); toast('Đã dời buổi ' + dm(o.d) + ' sang ' + dm(d.d) + ' ' + t); },
@@ -804,7 +861,7 @@ const ACT = {
   moveSes: (d) => { const o = occByKey(d.k); openSheet(hd('Dời buổi') + '<div class="row"><div class="grow"><label>Ngày mới</label><input type="date" id="mD" value="' + o.d + '"></div><div class="grow"><label>Giờ mới</label><input type="time" id="mT" value="' + o.t + '"></div></div><div class="foot"><button class="btn" data-act="ses" data-k="' + esc(d.k) + '">Quay lại</button><button class="btn pri" data-act="saveMove" data-k="' + esc(d.k) + '">Dời</button></div>'); },
   saveMove: (d) => {
     const o = occByKey(d.k), nd = $('#mD').value, nt = $('#mT').value; if (!nd || !nt) return toast('Chọn ngày và giờ.');
-    if (o.x) put('extra', Object.assign({}, o.x, { d: nd, t: nt }));
+    if (o.x) { const x = Object.assign({}, o.x, { d: nd, t: nt }); if (!x.od) { x.od = o.x.d; x.ot = o.x.t; } if (x.od === nd && x.ot === nt) { delete x.od; delete x.ot; } put('extra', x); }
     else { const a = Object.assign({ id: d.k, sid: o.sid }, get('att', d.k) || {}); const [, od, ot] = d.k.split('|'); if (nd === od && nt === ot) delete a.moveTo; else { a.moveTo = { d: nd, t: nt }; a.dur = o.dur; } a.d0 = nd; put('att', a); }
     closeSheet(false); toast('Đã dời sang ' + dm(nd) + ' ' + nt);
   },
@@ -877,7 +934,8 @@ const ACT = {
     el.classList.add('rec'); r.onresult = (e) => { const t = [...e.results].map((x) => x[0].transcript).join(' '); box.value = (box.value ? box.value.replace(/\s*$/, ' ') : '') + t; box.dispatchEvent(new Event('input')); };
     r.onend = () => el.classList.remove('rec'); r.onerror = () => { el.classList.remove('rec'); toast('Không nghe được. Có thể dùng nút micro trên bàn phím.'); }; r.start();
   },
-  syncNow: () => sync(true).then(() => { toast(SY.err ? 'Chưa đồng bộ được' : 'Đã đồng bộ'); rerender(); }),
+  syncNow: () => Promise.all([sync(true), CH.mine && CH.mine.pend ? chUpload().catch(() => {}) : 0]).then(() => { toast(SY.err || SY.need ? 'Chưa đồng bộ được' : 'Đã đồng bộ'); if (!sheetOpen()) rerender(); else noteSyncRefresh(); }),
+  syncPanel: () => { openSheet(hd('Đồng bộ Google Drive') + '<div id="syncPanel"></div>', null, 'small'); syncPanelFill(); },
   resign: () => { AUTH.token(true).then(() => { SY.need = false; syncUi(); sync(); }).catch((e) => toast(e.message)); },
   share: async () => { const e = $('#shareEmail').value.trim(); if (!/^\S+@\S+\.\S+$/.test(e)) return toast('Nhập đúng địa chỉ Gmail.'); askYes('<h3>Chia sẻ thư mục?</h3><p class="sub">"' + esc(sst().folderName || 'Dạy đàn') + '" cho ' + esc(e) + ' (quyền sửa).</p>', 'Chia sẻ', async () => { try { await shareFolder(sst().folderId, e); toast('Đã chia sẻ cho ' + e); } catch (er) { toast(er.message); } }); },
   changeFolder: () => askYes('<h3>Chọn thư mục khác?</h3><p class="sub">Dữ liệu trên máy vẫn giữ và sẽ gộp vào thư mục mới.</p>', 'Chọn lại', () => { const st = sst(); delete st.folderId; delete st.fileId; delete st.mod; delete st.synced; sstSave(st); }),
@@ -931,7 +989,7 @@ document.addEventListener('change', (e) => {
   if (el.dataset.start) { localStorage.setItem('dd.start', el.value); return toast('Đã lưu'); }
   if (!el.dataset.set) return;
   const k = el.dataset.set, v = el.type === 'checkbox' ? el.checked : el.type === 'number' ? Math.max(0, +el.value || 0) : el.value;
-  setS({ [k]: v }); toast('Đã lưu');
+  setS({ [k]: v }); toast('Đã lưu'); if (k === 'chatHide' && pushOn()) pushRegister();
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { if ($('#pop')) return closePop(); if (sheetOpen()) return closeSheet(true); }
@@ -948,10 +1006,12 @@ if (window.DDCap && DDCap.App) DDCap.App.addListener('backButton', () => { if (!
 const CH = { mine: null, others: {}, poll: 0, busy: false, blobs: {}, sending: false, view: 'msg', aiBusy: false };
 const chKey = () => key('chat');
 function chLoad() {
-  try { const c = JSON.parse(localStorage.getItem(chKey()) || 'null') || {}; CH.mine = c.mine || null; CH.others = c.others || {}; CH.read = c.read || 0; CH.seen = c.seen || 0; } catch { CH.mine = null; CH.others = {}; CH.read = 0; CH.seen = 0; }
+  try { const c = JSON.parse(localStorage.getItem(chKey()) || 'null') || {}; CH.mine = c.mine || null; CH.others = c.others || {}; CH.read = c.read || 0; CH.seen = c.seen || 0; CH.upTs = c.upTs || 0; } catch { CH.mine = null; CH.others = {}; CH.read = 0; CH.seen = 0; CH.upTs = 0; }
   if (!CH.mine) CH.mine = { v: 1, email: ME, name: myName(), msgs: [] };
+  CH.pushTs = +(localStorage.getItem('dd.pusht.' + ME) || 0) || Math.max(Date.now(), ...CH.mine.msgs.map((m) => m.ts)); // never replay old messages
+  if (!CH.upTs && !CH.mine.pend) CH.upTs = Math.max(0, ...CH.mine.msgs.map((m) => m.ts));
 }
-function chSave() { localStorage.setItem(chKey(), JSON.stringify({ mine: CH.mine, others: CH.others, read: CH.read, seen: CH.seen })); }
+function chSave() { localStorage.setItem(chKey(), JSON.stringify({ mine: CH.mine, others: CH.others, read: CH.read, seen: CH.seen, upTs: CH.upTs })); }
 function myName() { return S().myName || localStorage.getItem('dd.gname.' + ME) || localStorage.getItem('dd.gname.' + EMAIL) || (ME.split('@')[0] || 'Mình'); }
 const chFile = () => 'chat-' + ME + '.json';
 function allMsgs() {
@@ -965,7 +1025,7 @@ function unionMsgs(a, b) { const m = {}; [...(a || []), ...(b || [])].forEach((x
 
 async function chUpload() {
   const st = sst(); if (DEMO || !st.folderId) return;
-  CH.mine.name = myName();
+  CH.mine.name = myName(); const snap = Math.max(0, ...CH.mine.msgs.map((m) => m.ts));
   if (!st.chatId) {
     const r = await api('files?q=' + q("'" + st.folderId + "' in parents and name='" + chFile() + "' and trashed=false") + '&fields=files(id,modifiedTime)' + ALL);
     if (r.files && r.files[0]) st.chatId = r.files[0].id;
@@ -977,7 +1037,8 @@ async function chUpload() {
     }
     const f = await updateFile(st.chatId, JSON.stringify(CH.mine)); st.chatMod = f.modifiedTime;
   } else { const f = await createFile(chFile(), st.folderId, JSON.stringify(CH.mine)); st.chatId = f.id; st.chatMod = f.modifiedTime; }
-  CH.mine.pend = 0; sstSave(st); chSave();
+  CH.mine.pend = 0; CH.upTs = Math.max(CH.upTs || 0, snap); sstSave(st); chSave();
+  if (UI.page === 'chat') chRender(); pushAfterUpload(snap);
 }
 async function chPoll(quiet) {
   const st = sst(); if (DEMO || !st.folderId || CH.busy || !EMAIL) return;
@@ -1004,7 +1065,7 @@ async function chPoll(quiet) {
       const looking = UI.page === 'chat' && !document.hidden;
       if (looking) CH.read = CH.seen;
       chSave();
-      if (fresh.length && !looking && !quiet) { const m = fresh[fresh.length - 1]; notify(m.name, S().chatHide ? 'Có tin nhắn mới' : unmask(m.text || (m.files && m.files.length ? '📎 ' + m.files[0].name : '')).slice(0, 120), { chat: 1 }); }
+      if (fresh.length && !looking && !quiet && !(pushOn() && PLAT === 'android')) { const m = fresh[fresh.length - 1]; notify(m.name, S().chatHide ? 'Có tin nhắn mới' : unmask(m.text || (m.files && m.files.length ? '📎 ' + m.files[0].name : '')).slice(0, 120), { chat: 1 }); }
       if (UI.page === 'chat') chRender(); else navBadge();
     }
   } catch (e) { if (e instanceof NeedSignin) { SY.need = true; syncUi(); } }
@@ -1150,7 +1211,63 @@ async function askGemini(m) {
   finally { CH.aiBusy = false; chRender(true); }
 }
 
-/* ---------- chat view (Discord style) ---------- */
+
+/* ---------- push notifications through Firebase (đợt 4: wired in, OFF until config.js has `push`) ----------
+   Off by default: DD_CONFIG.push is empty, so nothing below runs and chat works as before (polling + local notices).
+   When on: each device asks for an FCM token (Android: Capacitor PushNotifications, added to the APK only when the
+   build has google-services.json; iPhone/web: Firebase Web Push, needs iOS 16.4+ home-screen app; PC: none, the tray
+   keeps polling). The token is written into my own chat file (CH.mine.push). After my message reaches Drive, my app
+   asks the small Cloudflare Worker (piano/push-worker, free, no card; Firebase only delivers) to notify the other teacher's tokens. Their "ẩn nội dung" choice
+   travels with their tokens, so a hidden preview stays hidden. Setup steps: claude/BAN_GIAO_DAY_DAN.md §7. */
+const PCFG = () => (self.DD_CONFIG && self.DD_CONFIG.push) || null;
+const pushReady = () => { const c = PCFG(); return !!(c && c.url && !DEMO && (PLAT === 'android' ? window.DDCap && DDCap.Push : PLAT === 'web' ? c.firebase && c.vapidKey && 'serviceWorker' in navigator && 'PushManager' in window : false)); };
+const pushOn = () => pushReady() && localStorage.getItem('dd.push.' + ME) === '1';
+async function pushToken() {
+  const c = PCFG();
+  if (PLAT === 'android') {
+    const P = DDCap.Push; let perm = await P.checkPermissions(); if (perm.receive !== 'granted') perm = await P.requestPermissions(); if (perm.receive !== 'granted') throw new Error('Chưa cho phép thông báo.');
+    return new Promise((res, rej) => { let done = false; P.addListener('registration', (t) => { if (!done) { done = true; res(t.value); } }); P.addListener('registrationError', (e) => { if (!done) { done = true; rej(new Error((e && e.error) || 'Không lấy được mã thông báo')); } }); P.register(); setTimeout(() => { if (!done) { done = true; rej(new Error('Hết thời gian chờ')); } }, 20000); });
+  }
+  const V = '10.14.1', app = await import('https://www.gstatic.com/firebasejs/' + V + '/firebase-app.js'), msg = await import('https://www.gstatic.com/firebasejs/' + V + '/firebase-messaging.js');
+  if (!(await msg.isSupported())) throw new Error('Máy này chưa nhận được thông báo đẩy (iPhone cần iOS 16.4 trở lên và mở app từ màn hình chính).');
+  if (Notification.permission !== 'granted' && (await Notification.requestPermission()) !== 'granted') throw new Error('Chưa cho phép thông báo.');
+  const fa = app.getApps()[0] || app.initializeApp(c.firebase);
+  const reg = await navigator.serviceWorker.register('sw.js');
+  const m = msg.getMessaging(fa); msg.onMessage(m, () => chPoll(true));
+  return msg.getToken(m, { vapidKey: c.vapidKey, serviceWorkerRegistration: reg });
+}
+async function pushRegister() {
+  if (!pushOn()) return;
+  try {
+    const t = await pushToken(); if (!t) return;
+    const id = 'd' + [...t].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7).toString(36);
+    const cur = (CH.mine.push || {})[id], hide = !!S().chatHide;
+    if (cur && cur.t === t && !!CH.mine.pushHide === hide && Date.now() - (cur.u || 0) < 7 * 864e5) return true;
+    CH.mine.push = Object.assign({}, CH.mine.push, { [id]: { t, p: PLAT, u: Date.now() } }); CH.mine.pushHide = hide; CH.mine.pend = 1; chSave(); chUpload().catch(() => {});
+    localStorage.setItem('dd.pushid.' + ME, id);
+    return true;
+  } catch (e) { toast(e.message || String(e)); return false; }
+}
+async function pushOff() {
+  const id = localStorage.getItem('dd.pushid.' + ME); localStorage.removeItem('dd.push.' + ME);
+  if (id && CH.mine.push && CH.mine.push[id]) { const p = Object.assign({}, CH.mine.push); delete p[id]; CH.mine.push = p; CH.mine.pend = 1; chSave(); chUpload().catch(() => {}); }
+}
+/* after my chat file reached Drive: notify the other teacher's devices about my new messages (and my @Gemini answers) */
+async function pushAfterUpload(snap) {
+  const c = PCFG(); if (!c || !c.url || DEMO) return;
+  const from = CH.pushTs || 0; CH.pushTs = Math.max(from, snap); localStorage.setItem('dd.pusht.' + ME, String(CH.pushTs));
+  const fresh = CH.mine.msgs.filter((m) => m.ts > from && m.ts <= snap); if (!fresh.length) return;
+  const last = fresh[fresh.length - 1], prev = last.ai ? 'Gemini trả lời' : unmask(last.text || (last.files && last.files.length ? '📎 ' + last.files[0].name : '')).slice(0, 120);
+  for (const f of Object.values(CH.others || {})) {
+    const toks = Object.values(f.push || {}).filter((x) => x && x.t && Date.now() - (x.u || 0) < 60 * 864e5).map((x) => x.t).slice(0, 8); if (!toks.length) continue;
+    try {
+      const tk = await AUTH.token(false);
+      await fetch(c.url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tk }, body: JSON.stringify({ to: toks, title: last.ai ? 'Gemini' : myName(), body: f.pushHide ? 'Có tin nhắn mới' : (fresh.length > 1 ? '(' + fresh.length + ' tin) ' : '') + prev, link: PLAT === 'web' ? location.origin + location.pathname + '?go=chat' : '' }) });
+    } catch { /* the app's own polling still brings the message */ }
+  }
+}
+
+/* ---------- chat view (Messenger style) ---------- */
 function mdLite(t) { return esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|\n)[*-] /g, '$1• ').replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>').replace(/@Gemini/gi, '<span class="at">@Gemini</span>').replace(/\n/g, '<br>'); }
 function fileChip(f) {
   const img = /^image\//.test(f.mime || '') && f.size < 8e6;
@@ -1167,19 +1284,33 @@ function viewChat() {
     const fs = []; ms.forEach((m) => (m.files || []).forEach((f) => fs.push({ f, m })));
     return { title: 'Chat', body: tabs + (fs.reverse().map(({ f, m }) => '<div class="frow">' + fileChip(f) + '<div class="sub">' + esc(m.name) + ' · ' + new Date(m.ts).toLocaleString('vi-VN') + '</div></div>').join('') || '<div class="none">Chưa có tệp nào.</div>') };
   }
-  let last = '', b = '', prev = null;
-  for (const m of ms) {
-    const d = new Date(m.ts).toLocaleDateString('vi-VN'); if (d !== last) { b += '<div class="cday"><span>' + d + '</span></div>'; last = d; prev = null; }
+  // Messenger style: my bubbles right, theirs left with a small avatar, Gemini its own card; "Đã xem" under my last message
+  const av = (m, cls) => '<span class="av' + (cls || '') + '" style="--m:' + pcol(m.from) + '" title="' + esc(m.name || '') + '">' + esc(((m.name || '?').trim()[0] || '?').toUpperCase()) + '</span>';
+  const others = Object.values(CH.others || {});
+  const myLast = ms.filter((m) => m.mine).slice(-1)[0];
+  let b = '', prev = null;
+  ms.forEach((m, i) => {
+    const dt = new Date(m.ts), pdt = prev ? new Date(prev.ts) : null;
+    if (!prev || dt.toDateString() !== pdt.toDateString()) b += '<div class="ctime">' + (dt.toDateString() === new Date().toDateString() ? 'Hôm nay' : WD[dt.getDay()] + ', ' + dm(ymd(dt))) + ' · ' + hm(m.ts) + '</div>';
+    else if (m.ts - prev.ts > 20 * 60e3) b += '<div class="ctime">' + hm(m.ts) + '</div>';
+    const gap = !prev || m.ts - prev.ts > 20 * 60e3 || dt.toDateString() !== pdt.toDateString();
     if (m.ai) {
       const txt = unmask(m.text || ''), long = txt.length > 420 || (txt.match(/\n/g) || []).length > 7, open = CH.exp[m.id];
       b += '<div class="dm ai"><div class="aih">' + I.spark + '<b>Gemini</b><small>' + hm(m.ts) + '</small></div><div class="tx' + (long && !open ? ' fold' : '') + '">' + mdLite(txt) + '</div>' + (long ? '<button class="more" data-act="chExp" data-id="' + esc(m.id) + '">' + (open ? 'Thu gọn' : 'Xem thêm') + '</button>' : '') + '</div>';
-      prev = null; continue;
+      prev = m; return;
     }
-    const same = prev && prev.from === m.from && m.ts - prev.ts < 5 * 60e3;
-    const c = pcol(m.from);
-    b += '<div class="dm' + (same ? ' cont' : '') + '">' + (same ? '<span class="gut">' + hm(m.ts) + '</span>' : '<span class="av" style="--m:' + c + '">' + esc((m.name || '?').trim()[0].toUpperCase()) + '</span>') + '<div class="bd">' + (same ? '' : '<div class="who"><b style="color:' + c + '">' + esc(m.name) + '</b><small>' + hm(m.ts) + '</small></div>') + (m.text ? '<div class="tx">' + mdLite(m.text) + '</div>' : '') + (m.files || []).map(fileChip).join('') + '</div></div>';
+    const nx = ms[i + 1];
+    const first = gap || !prev || prev.ai || prev.from !== m.from || m.ts - prev.ts > 5 * 60e3;
+    const last = !nx || nx.ai || nx.from !== m.from || nx.ts - m.ts > 5 * 60e3 || new Date(nx.ts).toDateString() !== dt.toDateString() || nx.ts - m.ts > 20 * 60e3;
+    const body = (m.text ? '<div class="bb" title="' + hm(m.ts) + '">' + mdLite(m.text) + '</div>' : '') + (m.files || []).map(fileChip).join('');
+    if (m.mine) b += '<div class="bm me' + (first ? ' first' : '') + (last ? ' last' : '') + '"><div class="bc">' + body + '</div></div>';
+    else b += '<div class="bm them' + (first ? ' first' : '') + (last ? ' last' : '') + '">' + (last ? av(m) : '<span class="av sp"></span>') + '<div class="bc">' + (first ? '<div class="nmx">' + esc(m.name) + '</div>' : '') + body + '</div></div>';
+    if (myLast && m.id === myLast.id) {
+      const seenBy = others.filter((f) => (f.readTs || 0) >= m.ts);
+      b += '<div class="seen">' + (!DEMO && m.ts > (CH.upTs || 0) ? '<span>Đang gửi…</span>' : seenBy.length ? seenBy.map((f) => av({ from: f.email, name: f.name || f.email }, ' xs')).join('') + '<span>Đã xem</span>' : '<span>Đã gửi</span>') + '</div>';
+    }
     prev = m;
-  }
+  });
   if (CH.aiBusy) b += '<div class="dm ai"><div class="aih">' + I.spark + '<b>Gemini</b></div><div class="tx sub">Đang nghĩ…</div></div>';
   if (!ms.length) b = '<div class="none">Nhắn cho nhau ở đây. Gõ <b>@Gemini</b> để hỏi AI, ví dụ: "@Gemini tuần này ai sắp hết buổi?"</div>';
   const comp = '<div class="comp"><button class="ic" data-act="chFile" title="Gửi tệp">' + I.clip + '</button><button class="at" data-act="chAt">@Gemini</button><textarea id="chIn" rows="1" placeholder="Nhắn tin…"></textarea><button class="ic send" data-act="chSend" title="Gửi">' + I.send + '</button><input type="file" id="chPick" multiple hidden></div>';
@@ -1196,6 +1327,7 @@ function chRender(bottom) {
 function chAfterRender() {
   if (UI.page !== 'chat') return;
   CH.read = Math.max(CH.read || 0, CH.seen || 0, ...allMsgs().map((m) => m.ts)); chSave(); navBadge();
+  if (!document.hidden && CH.view === 'msg') { const r = Math.max(0, ...allMsgs().filter((m) => !m.mine && !m.ai && m.from !== ME).map((m) => m.ts)); if (r > (CH.mine.readTs || 0)) { CH.mine.readTs = r; CH.mine.pend = 1; chSave(); clearTimeout(chAfterRender.t); chAfterRender.t = setTimeout(() => chUpload().catch(() => {}), 1500); } }
   document.querySelectorAll('img[data-img]').forEach((im) => { const f = allMsgs().flatMap((m) => m.files || []).find((x) => x.id === im.dataset.img); if (f && !DEMO) imgUrl(f).then((u) => (im.src = u)).catch(() => im.replaceWith('🖼')); else im.replaceWith('🖼'); });
   const pick = $('#chPick'); if (pick) pick.onchange = () => { if (pick.files.length) chAttach([...pick.files]); pick.value = ''; };
   const ta = $('#chIn'); if (ta) { ta.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && PLAT !== 'android') { e.preventDefault(); ACT.chSend(); } }; ta.oninput = () => { ta.style.height = 'auto'; ta.style.height = Math.min(140, ta.scrollHeight) + 'px'; }; }
@@ -1210,12 +1342,14 @@ Object.assign(ACT, {
   gKeySave: async () => { const v = $('#gKey').value.trim(); if (!v) return toast('Dán key trước.'); try { const ms = await gemModels(v); if (!ms.length) throw new Error('Key này không dùng được model Gemini nào.'); localStorage.setItem('dd.gkey.' + EMAIL, v); localStorage.setItem('dd.gmodel', ms[0]); toast('Đã lưu key · ' + ms[0]); rerender(); } catch (e) { toast(e.message); } },
   gKeyDel: () => askYes('<h3>Xoá key Gemini khỏi máy này?</h3>', 'Xoá', () => { localStorage.removeItem('dd.gkey.' + EMAIL); localStorage.removeItem('dd.gmodel'); }, 1),
   gModel: async () => { try { const ms = await gemModels(gKey()); openSheet(hd('Chọn model Gemini') + '<div class="menu">' + ms.map((m) => '<button class="btn" data-act="gPick" data-m="' + esc(m) + '">' + esc(m) + (m === localStorage.getItem('dd.gmodel') ? ' ✓' : '') + '</button>').join('') + '</div>'); } catch (e) { toast(e.message); } },
+  pushTg: () => { if (pushOn()) { pushOff(); toast('Đã tắt thông báo đẩy'); } else { localStorage.setItem('dd.push.' + ME, '1'); pushRegister().then((ok) => { if (ok) toast('Đã bật thông báo đẩy'); else localStorage.removeItem('dd.push.' + ME); rerender(); }); } rerender(); },
   gPick: (d) => { localStorage.setItem('dd.gmodel', d.m); closeSheet(false); toast('Dùng ' + d.m); },
 });
 function chatSettings() {
   const s = S();
   return '<div class="card"><b>Chat</b><label>Tên của bạn trong chat</label><input value="' + esc(myName()) + '" data-set="myName"><label class="chk"><input type="checkbox" ' + (s.chatHide ? 'checked' : '') + ' data-set="chatHide"> Thông báo chỉ ghi "Có tin nhắn mới" (ẩn nội dung)</label><div class="sub">' +
-    (PLAT === 'web' ? 'Trên iPhone, tin mới hiện khi mở app (chưa có thông báo đẩy).' : PLAT === 'pc' ? 'Trên PC, app báo tin mới khi đang mở hoặc nằm dưới khay.' : 'Trên Android, app báo tin mới khi đang mở hoặc vừa dùng gần đây.') + '</div></div>' +
+    (pushOn() ? 'Thông báo đẩy đang bật: tin mới báo cả khi app đã tắt.' : PLAT === 'web' ? 'Trên iPhone, tin mới hiện khi mở app (chưa có thông báo đẩy).' : PLAT === 'pc' ? 'Trên PC, app báo tin mới khi đang mở hoặc nằm dưới khay.' : 'Trên Android, app báo tin mới khi đang mở hoặc vừa dùng gần đây.') + '</div>' +
+    (pushReady() ? '<label class="chk"><input type="checkbox" id="pushTg" ' + (pushOn() ? 'checked' : '') + ' data-act="pushTg"> Thông báo đẩy khi app đã tắt (Firebase)</label>' : '') + '</div>' +
     '<div class="card"><b>Gemini</b><div class="sub">' + (gKey() ? 'Đã có key trên máy này ●●●●' + esc(gKey().slice(-4)) + (localStorage.getItem('dd.gmodel') ? ' · ' + esc(localStorage.getItem('dd.gmodel')) : '') : 'Chưa có key. Lấy key miễn phí ở aistudio.google.com (Get API key) rồi dán vào đây.') + '</div>' +
     '<label>Key Gemini (chỉ lưu trên máy này)</label><div class="row"><input class="grow" id="gKey" type="password" placeholder="●●●●●●●●" autocomplete="off"><button class="btn sm" data-act="gKeySave">Lưu</button></div>' +
     (gKey() ? '<div class="foot fl"><button class="btn sm" data-act="gModel">Chọn model</button><button class="btn sm" data-act="gKeyDel">Xoá key</button></div>' : '') +
@@ -1360,6 +1494,9 @@ async function boot() {
     try { DDCap.App.addListener('appUrlOpen', (e) => openUrl(e && e.url)); DDCap.App.getLaunchUrl().then((r) => r && r.url && openUrl(r.url)).catch(() => {}); } catch { /* */ }
   }
   if (PLAT === 'web' && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (/[?&]go=chat/.test(location.search)) { history.replaceState(null, '', location.pathname); ACT.tab({ t: 'chat' }); }
+  if (PLAT === 'android' && window.DDCap && DDCap.Push) try { DDCap.Push.addListener('pushNotificationActionPerformed', () => ACT.tab({ t: 'chat' })); DDCap.Push.addListener('pushNotificationReceived', () => chPoll(true)); } catch { /* */ }
+  setTimeout(pushRegister, 3000);
 }
 window.DayDan = { sync, chPoll, openUrl, get ui() { return UI; }, get data() { return D; }, get chat() { return allMsgs(); } };
 boot();

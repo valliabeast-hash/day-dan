@@ -358,3 +358,37 @@ button.at{padding:5px 9px;font-size:13px;border-radius:8px}
   .dm.ai{max-width:780px}
 }
 @media (max-width:380px){.dd{padding:0 4px 0 7px;font-size:12.5px}.tick{width:40px;height:40px}.ac .nm{font-size:16.5px}}
+
+/* ---------- đợt 4 ---------- */
+/* "Thêm vào ngày này": step 1 is only the choice */
+.choose2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+.ch2{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;background:var(--card);border:1.5px solid var(--line);border-radius:var(--r);padding:14px}
+.ch2 b{font-size:16px}.ch2:hover{border-color:var(--acc)}
+.steplb{font-weight:650;color:var(--acc);margin:4px 0 2px}
+.banner.mv{background:var(--acc2);color:var(--acc)}
+/* sync status */
+.nsy{font-size:11.5px;color:var(--sub);font-weight:500}
+.nsy.bad{color:var(--bad);font-weight:600;cursor:pointer;text-decoration:underline dotted}
+.okt{color:var(--ok)}
+#nSaved .nsy{margin-left:4px}
+/* chat: Messenger style */
+.ctime{text-align:center;color:var(--sub);font-size:11.5px;margin:14px 0 6px}
+.bm{display:flex;align-items:flex-end;gap:6px;padding:1px 12px}
+.bm.first{margin-top:6px}
+.bm.me{justify-content:flex-end}
+.bm .bc{max-width:min(76%,520px);display:flex;flex-direction:column;min-width:0}
+.bm.me .bc{align-items:flex-end}
+.bm .bb{padding:8px 12px;border-radius:18px;word-wrap:break-word;overflow-wrap:anywhere;line-height:1.38}
+.bm.me .bb{background:var(--acc);color:#fff;border-radius:18px 6px 6px 18px}
+.bm.me.first .bb{border-top-right-radius:18px}.bm.me.last .bb{border-bottom-right-radius:18px}
+.bm.them .bb{background:var(--soft);color:var(--ink);border-radius:6px 18px 18px 6px}
+.bm.them.first .bb{border-top-left-radius:18px}.bm.them.last .bb{border-bottom-left-radius:18px}
+.bm.me .bb a{color:#fff;text-decoration:underline}.bm.me .bb .at{background:rgba(255,255,255,.22);color:#fff}
+.bm .av{width:28px;height:28px;border-radius:50%;background:var(--m);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex:none}
+.bm .av.sp{background:none}
+.nmx{font-size:11.5px;color:var(--sub);margin:0 0 2px 12px}
+.bm .cfile{margin:3px 0}
+.seen{display:flex;justify-content:flex-end;align-items:center;gap:4px;padding:2px 14px 4px;font-size:11px;color:var(--sub)}
+.av.xs{width:15px;height:15px;border-radius:50%;background:var(--m);color:#fff;font-size:9px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
+.dm.ai{margin:8px 12px 8px 46px}
+.kv .nsy{font-size:inherit}
