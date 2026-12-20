@@ -703,3 +703,7 @@ button.sday:active{transform:scale(.94)}
 .tline.tbar.due{background:var(--orgb);color:var(--org);border-top-color:color-mix(in srgb,var(--org) 35%,transparent)}
 .tline.tbar.due svg{color:var(--org)}
 @media (min-width:900px){.tline.tbar{padding:10px 26px}}
+
+/* đợt 11 */
+.chold{margin:4px auto 10px;font-size:13px;color:var(--sub)}
+.tbar.nostu b{color:var(--acc)}

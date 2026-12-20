@@ -13,7 +13,7 @@
  * Hooks for later rounds: chat / @Gemini / Firebase (đợt 2), Android widget + "Dạy đàn" Google Calendar (đợt 3). */
 'use strict';
 (function () {
-const VER = '10.1';
+const VER = '11.0';
 const SCOPE = 'https://www.googleapis.com/auth/drive';
 const COLS = ['students', 'packs', 'att', 'extra', 'songs', 'notes', 'tabs', 'set', 'cmts', 'centers', 'pays', 'priv', 'imp']; // đợt 10: priv = Việc riêng, imp = dòng đã nhập từ Google Lịch / .ics
 const WD = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -546,9 +546,11 @@ function render() {
   const sign = '<div id="signBar" class="banner bad' + (SY.need ? '' : ' hide') + '">Cần đăng nhập Google lại để đồng bộ. Dữ liệu trên máy vẫn được giữ. <button class="btn sm" data-act="resign">Đăng nhập</button></div>';
   const body = v.split ? '<div class="split"><div class="pane l" id="paneL">' + v.split[0] + '</div><div class="pane r" id="scroll">' + v.split[1] + '</div></div>' : '<div class="scroll' + (v.cls ? ' ' + v.cls : '') + '" id="scroll">' + v.body + '</div>';
   $('#app').innerHTML = nav + '<div class="main">' + top + sign + body + (v.after || '') + '</div>';
+  const kept = render.keep;
   if (render.keep) { if ($('#scroll')) $('#scroll').scrollTop = keepY; if ($('#paneL')) $('#paneL').scrollTop = keepL; }
   render.keep = false;
   if (v.after2) v.after2();
+  if (!kept && !UI.cpop) nowScroll(); // đợt 11
   if (daySheet.ds && sheetOpen() && $('#sheet').classList.contains('daysh')) daySheet(daySheet.ds);
   if (QA.on && !$('#sheet').classList.contains('qadd')) QA.on = false;
   chAfterRender(); navBadge();
@@ -584,18 +586,9 @@ const CV = { day: 'Ngày', week: 'Tuần', month: 'Tháng' };
 const cvOf = (v) => (CV[v] ? v : 'week'); // old 'combo' (Kết hợp) → Tuần
 const PXH = 60; // pixels per hour in the grid
 const hmMin = (t) => { const [h, m] = String(t || '0:0').split(':').map(Number); return h * 60 + (m || 0); };
-/* hours shown: from the earliest to the latest lesson hour (everyone's weekly times + this week's lessons) */
-function hourRange(days) {
-  let a = 1e9, b = -1;
-  const add = (t, dur) => { const x = hmMin(t); a = Math.min(a, x); b = Math.max(b, x + (+dur || 60)); };
-  for (const s of live('students')) if (!s.off) for (const z of s.slots || []) add(z.t, z.dur);
-  for (const ds of days) for (const o of occsOn(ds).concat(privOn(ds))) add(o.t, o.dur);
-  if (b < 0) return [8, 20];
-  // đợt 10: one free hour before and after, so there is room to tap an empty spot
-  let h0 = Math.max(0, Math.floor(a / 60) - 1), h1 = Math.min(24, Math.ceil(b / 60) + 1);
-  if (h1 - h0 < 3) h1 = Math.min(24, h0 + 3);
-  return [h0, h1];
-}
+/* hours shown (đợt 11): always the whole day 0:00–24:00 like Google Calendar, so any hour can be tapped to add,
+   also when there are no lessons or no students yet. The grid opens scrolled to the current time (nowScroll). */
+function hourRange() { return [0, 24]; }
 /* lessons that overlap in one day sit side by side */
 function lanes(os) {
   const ev = os.map((o) => { const s = hmMin(o.t); return { o, s, e: s + (+o.dur || 60) }; }).sort((x, y) => x.s - y.s || y.e - x.e);
@@ -613,7 +606,7 @@ function weekGrid(days, t) {
     return '<button class="wg-day' + (ds === t ? ' today' : '') + '" data-act="daySheet" data-d="' + ds + '" title="Danh sách ngày này"><small>' + WD[dOf(ds).getDay()] + '</small><b>' + dOf(ds).getDate() + '</b>' + (un ? '<i class="wg-un" title="Chưa điểm danh">' + un + '</i>' : '') + '</button>';
   }).join('') + '</div>';
   h += '<div class="wg" id="wgrid" style="grid-template-columns:var(--hw) repeat(' + n + ',1fr);--px:' + PXH + 'px"><div class="wg-hrs" style="height:' + (H1 - H0) * PXH + 'px">';
-  for (let x = H0; x <= H1; x++) h += '<span style="top:' + (x - H0) * PXH + 'px">' + pad(x % 24) + ':00</span>';
+  for (let x = H0 + 1; x < H1; x++) h += '<span style="top:' + (x - H0) * PXH + 'px">' + pad(x % 24) + ':00</span>';
   h += '</div>';
   for (const ds of days) {
     h += '<div class="wg-col' + (ds === t ? ' today' : '') + '" data-d="' + ds + '" data-h0="' + H0 + '" style="height:' + (H1 - H0) * PXH + 'px">';
@@ -763,6 +756,13 @@ function todayFlash() {
     sc.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
   } else sc.scrollTo({ top: 0, behavior: 'smooth' });
 }
+/* đợt 11: when the app opens or Lịch is entered, the week grid starts with the current time about a third down
+   (not at 0:00 or the first lesson). Works for any week shown: it is the time of day that matters. */
+function nowScroll() {
+  const sc = $('#scroll'), col = $('#cstrk > .wg .wg-col'); if (!sc || !col || UI.page !== 'cal') return;
+  const n = new Date(), y = col.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop + (n.getHours() + n.getMinutes() / 60 - +col.dataset.h0) * PXH;
+  sc.scrollTop = Math.max(0, y - sc.clientHeight / 3);
+}
 /* ← / → swipe on the calendar (đợt 9): the week / day / month follows the finger like the month drop-down,
    with the one before and after drawn beside it; past a quarter of the width (or a quick flick) it slides on. */
 function wireCal() {
@@ -809,7 +809,7 @@ function wireCal() {
   // đợt 10: one tap (or right-click) on an empty spot → a 1-hour box + the quick-add panel (like Google Calendar).
   // A tap is a click: scrolling or a sideways swipe never makes one (the swipe guard above swallows it).
   const g = $('#wgrid'); if (!g) return;
-  const at = (col, y) => { const r = col.getBoundingClientRect(); return Math.max(0, Math.min(23 * 60, +col.dataset.h0 * 60 + Math.floor((y - r.top) / PXH * 2) * 30)); };
+  const at = (col, y) => { const r = col.getBoundingClientRect(); return Math.max(0, Math.min(23 * 60 + 30, +col.dataset.h0 * 60 + Math.floor((y - r.top) / PXH * 2) * 30)); };
   g.addEventListener('click', (e) => { if (e.target.closest('.wev') || e.target.closest('.wdraft')) return; const col = e.target.closest('.wg-col'); if (!col) return; e.preventDefault(); e.stopPropagation(); quickAdd(col.dataset.d, hmOf(at(col, e.clientY)), 60); });
   g.addEventListener('contextmenu', (e) => { const col = e.target.closest('.wg-col'); if (!col || e.target.closest('.wev')) return; e.preventDefault(); quickAdd(col.dataset.d, hmOf(at(col, e.clientY)), 60); });
   if (QA.on) qaDraw();
@@ -826,9 +826,10 @@ function viewCal() {
     '<button class="ic tdy" data-act="cmove" data-n="0" title="Hôm nay" aria-label="Hôm nay">' + I.cal0 + '<span>' + dOf(t).getDate() + '</span></button>' +
     '<button class="ic" data-act="addDay" data-d="' + (cv === 'day' ? d : d) + '" title="Thêm vào ngày này">' + I.plus + '</button>';
   const top = (UI.cpop ? calDrop() : '') + mkStrip() + banners();
-  if (!live('students').length) return { title, lead, right, body: top + '<div class="empty">Chưa có học viên.<br><br><button class="btn pri" data-act="editStu">Thêm học viên đầu tiên</button></div>', after2: wireCal };
+  // đợt 11: no students yet → still the empty calendar (tap an hour to add), with a slim hint above it
+  const none = !live('students').length ? '<button class="tline tbar nostu" data-act="editStu"><span class="grow">Chưa có học viên · <b>Thêm học viên</b></span>' + I.right + '</button>' : '';
   const b = calBody(cv, d, t);
-  return { title, lead, right, body: top + '<div id="calsw" class="calsw"><div class="cstrk" id="cstrk">' + b + '</div></div>', after: todayLine(t), after2: wireCal, cls: 'calsc' };
+  return { title, lead, right, body: top + '<div id="calsw" class="calsw"><div class="cstrk" id="cstrk">' + b + '</div></div>', after: none || todayLine(t), after2: wireCal, cls: 'calsc' };
 }
 /* what the calendar shows for one week / day / month (also drawn beside it while swiping) */
 function calBody(cv, d, t) {
@@ -951,7 +952,7 @@ function qaBody() {
   if (QA.kind === 'pv') return '<select id="qaR" class="qasel">' + Object.keys(REP).map((k) => '<option value="' + k + '">' + (k === 'w' ? 'Hằng tuần vào ' + WDL[dOf(QA.d).getDay()] : k === 'm' ? 'Hằng tháng ngày ' + dOf(QA.d).getDate() : REP[k]) + '</option>').join('') + '</select>';
   if (QA.kind === 'try') return '<div class="sub">Bấm Tiếp để ghi tên và SĐT người học thử.</div>';
   const studs = live('students').filter((x) => !x.off && !x.trial).sort((a, b) => a.name.localeCompare(b.name, 'vi'));
-  if (!studs.length) return '<div class="none">Chưa có học viên.</div>';
+  if (!studs.length) return '<div class="none">Chưa có học viên. <button class="btn sm" data-act="editStu">Thêm học viên</button></div>';
   return '<div class="search">' + I.search + '<input id="qaQ" placeholder="Chọn học viên"></div><div class="pick qapick" id="qaL">' + studs.map((x) => '<button class="sc" style="--m:' + MON[monOf(x)].c + '" data-act="qaStu" data-id="' + x.id + '" data-n="' + esc(x.name.toLowerCase()) + '"><span class="bar"></span><span class="grow"><span class="nm">' + esc(x.name) + '</span><span class="nums">' + esc(wkText(x) || MON[monOf(x)].n) + '</span></span></button>').join('') + '</div>';
 }
 function qaRead() { const s = $('#qaS'), e = $('#qaE'); if (s && s.value) { const a = hmMin(s.value), b = e && e.value ? hmMin(e.value) : a + QA.dur; if (s.value !== QA.t || b - a !== QA.dur) QA.moved = true; QA.t = s.value; QA.dur = Math.max(15, b > a ? b - a : QA.dur); } }
@@ -1630,7 +1631,7 @@ function wireTabs() {
 }
 
 /* ---------- actions ---------- */
-function goPage(p, extra) { closePop(); UI.page = p; UI.sid = ''; UI.hist = []; Object.assign(UI, extra || {}); viewCal.scrolled = false; render(); const sc = $('#scroll'); if (sc && p !== 'chat') sc.scrollTop = 0; }
+function goPage(p, extra) { closePop(); UI.page = p; UI.sid = ''; UI.hist = []; Object.assign(UI, extra || {}); viewCal.scrolled = false; render(); const sc = $('#scroll'); if (sc && p !== 'chat' && p !== 'cal') sc.scrollTop = 0; }
 function goBack() {
   closePop();
   if (sheetOpen()) return closeSheet(true), true;
@@ -1643,7 +1644,7 @@ const ACT = {
   tab: (d) => { goPage(d.t); if (d.t === 'chat') { const sc = $('#scroll'); if (sc) sc.scrollTop = sc.scrollHeight; chPoll(); chTick(); } },
   back: () => goBack(),
   goSettings: () => { closePop(); if (UI.page === 'set') return; UI.hist.push({ page: UI.page, sid: UI.sid }); UI.page = 'set'; viewSettings.asChecked = 0; render(); $('#scroll').scrollTop = 0; },
-  cv: (d) => { closePop(); UI.cv = cvOf(d.v); UI.cpop = false; localStorage.setItem('dd.cv', UI.cv); render(); const sc = $('#scroll'); if (sc) sc.scrollTop = 0; },
+  cv: (d) => { closePop(); UI.cv = cvOf(d.v); UI.cpop = false; localStorage.setItem('dd.cv', UI.cv); render(); const sc = $('#scroll'); if (sc && UI.cv !== 'week') sc.scrollTop = 0; },
   cvMenu: (d, el) => openPop(el, Object.keys(CV).map((k) => '<button class="' + (UI.cv === k ? 'on' : '') + '" data-act="cv" data-v="' + k + '">' + CV[k] + (UI.cv === k ? ' <b>✓</b>' : '') + '</button>').join('')),
   cmove: (d) => {
     const n = +d.n, cv = UI.cv; UI.cpop = false;
@@ -1982,15 +1983,49 @@ if (window.DDCap && DDCap.App) DDCap.App.addListener('backButton', () => { if (!
    Real push (Firebase) is not wired yet: messages arrive while the app is open (or in the PC tray). */
 const CH = { mine: null, others: {}, poll: 0, busy: false, blobs: {}, sending: false, view: 'msg', aiBusy: false };
 const chKey = () => key('chat');
+/* đợt 11: chat files split by month. Each teacher now writes chat-<email>-YYYY-MM.json (month of the message, phone's
+   local time), so a file stops growing when its month ends and every 12-second poll moves only small files.
+   The old single file chat-<email>.json is never written again and never deleted: it is still read (once, then
+   only when it changes, e.g. an old app version on another device still writes there), so nothing is lost.
+   Read by default: the old file, this month and last month, plus each person's newest month (keeps "Đã xem"
+   and push tokens across a quiet month). Older months come in on demand ("Xem tin cũ hơn"), then stay cached.
+   The header (name, readTs, push tokens, pushHide) goes into every month file I write; readers merge all files
+   of one person: messages by id, readTs = max, push tokens newest per device (a removed token is {del, u}). */
+const ymTs = (ts) => ymd(new Date(ts)).slice(0, 7);
+const chFileM = (ym) => 'chat-' + ME + '-' + ym + '.json';
+function chParse(name) {
+  let m = /^chat-(.+)-(\d{4}-\d{2})\.json$/.exec(name || '');
+  if (m && m[1].includes('@')) return { em: m[1], ym: m[2] };
+  m = /^chat-(.+)\.json$/.exec(name || ''); return m ? { em: m[1], ym: '' } : null;
+}
+function pushMerge(a, b) { const o = Object.assign({}, a || {}); for (const [k, v] of Object.entries(b || {})) if (v && (!o[k] || (+v.u || 0) > (+o[k].u || 0))) o[k] = v; return o; }
+function chMark(ym) { CH.mine.pend = 1; (CH.mine.pendM = CH.mine.pendM || {})[ym || ymTs(Date.now())] = 1; }
 function chLoad() {
-  try { const c = JSON.parse(localStorage.getItem(chKey()) || 'null') || {}; CH.mine = c.mine || null; CH.others = c.others || {}; CH.read = c.read || 0; CH.seen = c.seen || 0; CH.upTs = c.upTs || 0; } catch { CH.mine = null; CH.others = {}; CH.read = 0; CH.seen = 0; CH.upTs = 0; }
+  let c = {};
+  try { c = JSON.parse(localStorage.getItem(chKey()) || 'null') || {}; } catch { c = {}; }
+  CH.mine = c.mine || null; CH.read = c.read || 0; CH.seen = c.seen || 0; CH.upTs = c.upTs || 0; CH.of = c.of || {}; CH.known = c.known || [];
+  // saved by an older version: one entry per person (their single file) → one cached file each, nothing downloaded again
+  if (!c.of && c.others) for (const [em, o] of Object.entries(c.others)) if (o && o.msgs) CH.of[o.fid || 'old:' + em] = { em, ym: '', mod: o.mod || '', j: o };
   if (!CH.mine) CH.mine = { v: 1, email: ME, name: myName(), msgs: [] };
   CH.pushTs = +(localStorage.getItem('dd.pusht.' + ME) || 0) || Math.max(Date.now(), ...CH.mine.msgs.map((m) => m.ts)); // never replay old messages
   if (!CH.upTs && !CH.mine.pend) CH.upTs = Math.max(0, ...CH.mine.msgs.map((m) => m.ts));
+  chRebuild();
 }
-function chSave() { localStorage.setItem(chKey(), JSON.stringify({ mine: CH.mine, others: CH.others, read: CH.read, seen: CH.seen, upTs: CH.upTs })); }
+/* CH.others = one merged entry per other teacher, built from all their cached files */
+function chRebuild() {
+  const by = {};
+  for (const f of Object.values(CH.of || {})) if (f && f.j && f.em !== ME) (by[f.em] = by[f.em] || []).push(f);
+  const out = {};
+  for (const [em, fs] of Object.entries(by)) {
+    fs.sort((x, y) => String(x.mod || '').localeCompare(String(y.mod || ''))); // newest written last
+    const o = { email: em, name: '', msgs: [], readTs: 0, push: {}, pushHide: false };
+    for (const f of fs) { const j = f.j; o.msgs = unionMsgs(o.msgs, j.msgs); o.readTs = Math.max(o.readTs, +j.readTs || 0); o.push = pushMerge(o.push, j.push); if (j.name) o.name = j.name; o.pushHide = !!j.pushHide; }
+    out[em] = o;
+  }
+  CH.others = out;
+}
+function chSave() { localStorage.setItem(chKey(), JSON.stringify({ mine: CH.mine, of: CH.of, known: CH.known, read: CH.read, seen: CH.seen, upTs: CH.upTs })); }
 function myName() { return S().myName || localStorage.getItem('dd.gname.' + ME) || localStorage.getItem('dd.gname.' + EMAIL) || (ME.split('@')[0] || 'Mình'); }
-const chFile = () => 'chat-' + ME + '.json';
 function allMsgs() {
   const out = [];
   const add = (f, mine) => (f && f.msgs || []).forEach((m) => out.push(Object.assign({ from: f.email, name: m.ai ? 'Gemini' : (f.name || f.email), mine: mine && !m.ai }, m)));
@@ -1999,22 +2034,53 @@ function allMsgs() {
 }
 const unread = () => allMsgs().filter((m) => !m.mine && !(m.ai && m.from === ME) && m.ts > (CH.read || 0)).length;
 function unionMsgs(a, b) { const m = {}; [...(a || []), ...(b || [])].forEach((x) => (m[x.id] = x)); return Object.values(m).sort((x, y) => x.ts - y.ts); }
-
-async function chUpload() {
-  const st = sst(); if (DEMO || !st.folderId) return;
+/* a file of mine written by my other device: keep both */
+function chTakeMine(j) {
+  if (!j) return false;
+  const n = CH.mine.msgs.length; CH.mine.msgs = unionMsgs(j.msgs, CH.mine.msgs);
+  CH.mine.readTs = Math.max(+CH.mine.readTs || 0, +j.readTs || 0); CH.mine.push = pushMerge(j.push, CH.mine.push);
+  return CH.mine.msgs.length !== n;
+}
+/* a month file holds that month's messages, minus those already in my old single file (an older app on another
+   device would otherwise show them twice) */
+const chOldIds = () => { const s = new Set(); for (const f of Object.values(CH.of || {})) if (f && f.em === ME && !f.ym) (f.ids || []).forEach((i) => s.add(i)); return s; };
+const chBody = (ym) => { const old = chOldIds(); return JSON.stringify({ v: 2, email: ME, name: CH.mine.name, month: ym, msgs: CH.mine.msgs.filter((m) => ymTs(m.ts) === ym && !old.has(m.id)), push: CH.mine.push || {}, pushHide: !!CH.mine.pushHide, readTs: +CH.mine.readTs || 0 }); };
+const chGet = async (id) => { const txt = await api('files/' + id + '?alt=media&supportsAllDrives=true', { text: true }); try { return JSON.parse(txt); } catch { return null; } };
+/* every chat file in the folder (all pages; the old 50-file limit would be reached after a couple of years) */
+async function chList(st) {
+  const out = []; let pt = '';
+  do {
+    const r = await api('files?q=' + q("'" + st.folderId + "' in parents and name contains 'chat-' and mimeType != 'application/vnd.google-apps.folder' and trashed=false") + '&fields=nextPageToken,files(id,name,modifiedTime)&pageSize=200' + (pt ? '&pageToken=' + encodeURIComponent(pt) : '') + ALL);
+    for (const f of r.files || []) { const p = chParse(f.name); if (p) out.push({ id: f.id, mod: f.modifiedTime, em: p.em, ym: p.ym }); }
+    pt = r.nextPageToken || '';
+  } while (pt);
+  return out;
+}
+/* uploads run one after another, so two quick sends never create the same month file twice */
+function chUpload() { CH.upQ = (CH.upQ || Promise.resolve()).catch(() => {}).then(chUpload1); return CH.upQ; }
+async function chUpload1() {
+  const st = sst(); if (DEMO || !st.folderId || !CH.mine.pend) return;
   CH.mine.name = myName(); const snap = Math.max(0, ...CH.mine.msgs.map((m) => m.ts));
-  if (!st.chatId) {
-    const r = await api('files?q=' + q("'" + st.folderId + "' in parents and name='" + chFile() + "' and trashed=false") + '&fields=files(id,modifiedTime)' + ALL);
-    if (r.files && r.files[0]) st.chatId = r.files[0].id;
-  }
-  if (st.chatId) {
-    const m = await api('files/' + st.chatId + '?fields=modifiedTime&supportsAllDrives=true');
-    if (m.modifiedTime !== st.chatMod) { // my other device wrote too: keep both
-      try { const r = JSON.parse(await api('files/' + st.chatId + '?alt=media&supportsAllDrives=true', { text: true })); CH.mine.msgs = unionMsgs(r.msgs, CH.mine.msgs); } catch { /* broken file: overwrite with ours */ }
+  const yms = Object.keys(CH.mine.pendM || {}).sort(); if (!yms.length) yms.push(ymTs(Date.now()));
+  CH.mine.pend = 0; CH.mine.pendM = {};
+  try {
+    st.chatM = st.chatM || {};
+    for (const ym of yms) {
+      let cur = st.chatM[ym];
+      if (!cur) {
+        const r = await api('files?q=' + q("'" + st.folderId + "' in parents and name='" + chFileM(ym) + "' and trashed=false") + '&fields=files(id,modifiedTime)' + ALL);
+        if (r.files && r.files[0]) cur = st.chatM[ym] = { id: r.files[0].id, mod: '' };
+      }
+      if (cur) {
+        const m = await api('files/' + cur.id + '?fields=modifiedTime&supportsAllDrives=true');
+        if (m.modifiedTime !== cur.mod) chTakeMine(await chGet(cur.id).catch(() => null)); // my other device wrote too
+        const f = await updateFile(cur.id, chBody(ym)); cur.mod = f.modifiedTime;
+      } else { const f = await createFile(chFileM(ym), st.folderId, chBody(ym)); cur = st.chatM[ym] = { id: f.id, mod: f.modifiedTime }; }
+      CH.of[cur.id] = { em: ME, ym, mod: cur.mod, own: 1 };
+      sstSave(st);
     }
-    const f = await updateFile(st.chatId, JSON.stringify(CH.mine)); st.chatMod = f.modifiedTime;
-  } else { const f = await createFile(chFile(), st.folderId, JSON.stringify(CH.mine)); st.chatId = f.id; st.chatMod = f.modifiedTime; }
-  CH.mine.pend = 0; CH.upTs = Math.max(CH.upTs || 0, snap); sstSave(st); chSave();
+  } catch (e) { CH.mine.pend = 1; yms.forEach((ym) => ((CH.mine.pendM = CH.mine.pendM || {})[ym] = 1)); chSave(); throw e; }
+  CH.upTs = Math.max(CH.upTs || 0, snap); chSave();
   if (UI.page === 'chat') chRender(); pushAfterUpload(snap);
 }
 async function chPoll(quiet) {
@@ -2022,20 +2088,22 @@ async function chPoll(quiet) {
   CH.busy = true;
   try {
     if (CH.mine.pend) await chUpload();
-    const r = await api('files?q=' + q("'" + st.folderId + "' in parents and name contains 'chat-' and trashed=false") + '&fields=files(id,name,modifiedTime)&pageSize=50' + ALL);
-    let got = false; const before = CH.seen || 0;
-    for (const f of r.files || []) {
-      const em = f.name.replace(/^chat-/, '').replace(/\.json$/, '');
-      if (em === ME) {
-        if (f.id === st.chatId && f.modifiedTime === st.chatMod) continue;
-        const txt = await api('files/' + f.id + '?alt=media&supportsAllDrives=true', { text: true }); let j = null; try { j = JSON.parse(txt); } catch { /* */ }
-        if (j) { const n = CH.mine.msgs.length; CH.mine.msgs = unionMsgs(CH.mine.msgs, j.msgs); st.chatId = f.id; st.chatMod = f.modifiedTime; sstSave(st); got = got || CH.mine.msgs.length !== n; }
-        continue;
-      }
-      const o = CH.others[em]; if (o && o.mod === f.modifiedTime) continue;
-      const txt = await api('files/' + f.id + '?alt=media&supportsAllDrives=true', { text: true }); let j = null; try { j = JSON.parse(txt); } catch { /* */ }
-      if (j) { CH.others[em] = Object.assign(j, { email: em, mod: f.modifiedTime, fid: f.id }); got = true; }
+    const files = await chList(st), cur = ymTs(Date.now()), prev = ymAdd(cur, -1), newest = {};
+    for (const f of files) if (f.ym && (!newest[f.em] || f.ym > newest[f.em])) newest[f.em] = f.ym;
+    let got = false; const before = CH.seen || 0, ids = new Set(files.map((f) => f.id));
+    for (const f of files) {
+      const c = CH.of[f.id];
+      if (c && c.mod === f.mod) continue;
+      if (!c && f.ym && f.ym < prev && f.ym !== newest[f.em] && !(CH.oldFrom && f.ym >= CH.oldFrom)) continue; // older month: only on demand
+      const j = await chGet(f.id).catch(() => null); if (!j) continue;
+      if (f.em === ME) {
+        got = chTakeMine(j) || got; CH.of[f.id] = Object.assign({ em: ME, ym: f.ym, mod: f.mod, own: 1 }, f.ym ? {} : { ids: (j.msgs || []).map((m) => m.id) });
+        if (f.ym) { st.chatM = st.chatM || {}; if (!st.chatM[f.ym] || st.chatM[f.ym].id === f.id) st.chatM[f.ym] = { id: f.id, mod: f.mod }; sstSave(st); }
+      } else { CH.of[f.id] = { em: f.em, ym: f.ym, mod: f.mod, j }; got = true; }
     }
+    for (const id of Object.keys(CH.of)) if (!ids.has(id) && !/^old:/.test(id)) { delete CH.of[id]; got = true; } // file removed from Drive
+    const kn = files.map((f) => ({ id: f.id, em: f.em, ym: f.ym })), knew = JSON.stringify(kn) !== JSON.stringify(CH.known || []); CH.known = kn;
+    if (got) chRebuild();
     if (got) {
       const fresh = allMsgs().filter((m) => !m.mine && !(m.ai && m.from === ME) && m.ts > before);
       CH.seen = Math.max(before, ...allMsgs().map((m) => m.ts), 0);
@@ -2044,16 +2112,33 @@ async function chPoll(quiet) {
       chSave();
       if (fresh.length && !looking && !quiet && !(pushOn() && PLAT === 'android')) { const m = fresh[fresh.length - 1]; notify(m.name, S().chatHide ? 'Có tin nhắn mới' : unmask(m.text || (m.files && m.files.length ? '📎 ' + m.files[0].name : '')).slice(0, 120), { chat: 1 }); }
       if (UI.page === 'chat') chRender(); else navBadge();
-    }
+    } else if (knew) chSave();
   } catch (e) { if (e instanceof NeedSignin) { SY.need = true; syncUi(); } }
   finally { CH.busy = false; }
 }
+/* the newest month on Drive that is not loaded yet ('' = none): "Xem tin cũ hơn" loads it */
+const chOlder = () => (CH.known || []).filter((f) => f.ym && !CH.of[f.id]).map((f) => f.ym).sort().pop() || '';
+async function chLoadOld() {
+  const ym = chOlder(); if (!ym || CH.oldBusy) return; CH.oldBusy = 1; chRender();
+  try {
+    CH.oldFrom = CH.oldFrom && CH.oldFrom < ym ? CH.oldFrom : ym;
+    for (const f of (CH.known || []).filter((x) => x.ym === ym && !CH.of[x.id])) {
+      const j = await chGet(f.id); if (!j) continue;
+      if (f.em === ME) { chTakeMine(j); CH.of[f.id] = { em: ME, ym, mod: '', own: 1 }; } else CH.of[f.id] = { em: f.em, ym, mod: '', j };
+    }
+    chRebuild(); chSave();
+  } catch (e) { toast(e instanceof NeedSignin ? 'Cần đăng nhập lại' : 'Chưa tải được tin cũ'); }
+  finally { CH.oldBusy = 0; }
+  const sc = $('#scroll'), h0 = sc ? sc.scrollHeight - sc.scrollTop : 0;
+  chRender(); const s2 = $('#scroll'); if (s2 && CH.view === 'msg') s2.scrollTop = s2.scrollHeight - h0; // stay at the same message
+}
+const chOldBtn = () => { const ym = chOlder(); return ym ? '<button class="btn ghost wide chold" data-act="chOld"' + (CH.oldBusy ? ' disabled' : '') + '>' + (CH.oldBusy ? 'Đang tải…' : 'Xem tin cũ hơn · tháng ' + (+ym.slice(5)) + '/' + ym.slice(0, 4)) + '</button>' : ''; };
 function chTick() { clearTimeout(CH.poll); const fast = UI.page === 'chat' && !document.hidden; CH.poll = setTimeout(() => { if (!document.hidden || PLAT === 'pc') chPoll(); chTick(); }, fast ? 12000 : 45000); }
 
 async function chSend(text, files) {
   text = String(text || '').trim(); if (!text && !(files && files.length)) return;
   const m = { id: uid(), ts: Date.now(), text }; if (files && files.length) m.files = files;
-  CH.mine.msgs.push(m); CH.mine.pend = 1; CH.read = CH.seen = Math.max(CH.seen || 0, m.ts); chSave(); chRender(true);
+  CH.mine.msgs.push(m); chMark(ymTs(m.ts)); CH.read = CH.seen = Math.max(CH.seen || 0, m.ts); chSave(); chRender(true);
   chUpload().catch(() => {});
   if (/@gemini\b/i.test(text)) askGemini(m).catch(() => {});
 }
@@ -2190,7 +2275,7 @@ async function askGemini(m) {
       'Bạn không xem được tệp, ghi chú buổi học hay Note riêng; nếu được hỏi về chúng, nói vậy. Bạn chỉ trò chuyện và báo cáo, không thay đổi được gì trong app.\n\nDỮ LIỆU (của giáo viên đang hỏi, cập nhật lúc này):\n' + JSON.stringify(gemFacts());
     const r = await gemCall(merged, sys);
     const a = { id: uid(), ts: Date.now(), ai: 1, re: m.id, text: r.text.replace(/@gemini/gi, 'Gemini') };
-    CH.mine.msgs.push(a); CH.mine.pend = 1; CH.read = CH.seen = Math.max(CH.seen || 0, a.ts); chSave(); chUpload().catch(() => {});
+    CH.mine.msgs.push(a); chMark(ymTs(a.ts)); CH.read = CH.seen = Math.max(CH.seen || 0, a.ts); chSave(); chUpload().catch(() => {});
   } catch (e) { toast(e.message); }
   finally { CH.aiBusy = false; chRender(true); }
 }
@@ -2227,14 +2312,14 @@ async function pushRegister() {
     const id = 'd' + [...t].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7).toString(36);
     const cur = (CH.mine.push || {})[id], hide = !!S().chatHide;
     if (cur && cur.t === t && !!CH.mine.pushHide === hide && Date.now() - (cur.u || 0) < 7 * 864e5) return true;
-    CH.mine.push = Object.assign({}, CH.mine.push, { [id]: { t, p: PLAT, u: Date.now() } }); CH.mine.pushHide = hide; CH.mine.pend = 1; chSave(); chUpload().catch(() => {});
+    CH.mine.push = Object.assign({}, CH.mine.push, { [id]: { t, p: PLAT, u: Date.now() } }); CH.mine.pushHide = hide; chMark(); chSave(); chUpload().catch(() => {});
     localStorage.setItem('dd.pushid.' + ME, id);
     return true;
   } catch (e) { toast(e.message || String(e)); return false; }
 }
 async function pushOff() {
   const id = localStorage.getItem('dd.pushid.' + ME); localStorage.removeItem('dd.push.' + ME);
-  if (id && CH.mine.push && CH.mine.push[id]) { const p = Object.assign({}, CH.mine.push); delete p[id]; CH.mine.push = p; CH.mine.pend = 1; chSave(); chUpload().catch(() => {}); }
+  if (id && CH.mine.push && CH.mine.push[id] && !CH.mine.push[id].del) { CH.mine.push = Object.assign({}, CH.mine.push, { [id]: { del: 1, u: Date.now() } }); chMark(); /* đợt 11: a mark, so my other device does not bring it back */ chSave(); chUpload().catch(() => {}); }
 }
 /* after my chat file reached Drive: notify the other teacher's devices about my new messages (and my @Gemini answers) */
 async function pushAfterUpload(snap) {
@@ -2266,7 +2351,7 @@ function viewChat() {
   const tabs = '<div class="seg sm chseg"><button class="' + (CH.view === 'msg' ? 'on' : '') + '" data-act="chView" data-v="msg">Tin nhắn</button><button class="' + (CH.view === 'files' ? 'on' : '') + '" data-act="chView" data-v="files">Tệp</button></div>';
   if (CH.view === 'files') {
     const fs = []; ms.forEach((m) => (m.files || []).forEach((f) => fs.push({ f, m })));
-    return { title: 'Chat', mid: tabs, body: (fs.reverse().map(({ f, m }) => '<div class="frow">' + fileChip(f) + '<div class="sub">' + esc(m.name) + ' · ' + new Date(m.ts).toLocaleString('vi-VN') + '</div></div>').join('') || '<div class="none">Chưa có tệp nào.</div>') };
+    return { title: 'Chat', mid: tabs, body: (fs.reverse().map(({ f, m }) => '<div class="frow">' + fileChip(f) + '<div class="sub">' + esc(m.name) + ' · ' + new Date(m.ts).toLocaleString('vi-VN') + '</div></div>').join('') || '<div class="none">Chưa có tệp nào.</div>') + chOldBtn() };
   }
   // Messenger style: my bubbles right, theirs left with a small avatar, Gemini its own card; "Đã xem" under my last message
   const av = (m, cls) => '<span class="av' + (cls || '') + '" style="--m:' + pcol(m.from) + '" title="' + esc(m.name || '') + '">' + esc(((m.name || '?').trim()[0] || '?').toUpperCase()) + '</span>';
@@ -2296,7 +2381,8 @@ function viewChat() {
     prev = m;
   });
   if (CH.aiBusy) b += '<div class="dm ai"><div class="aih">' + I.spark + '<b>Gemini</b></div><div class="tx sub">Đang nghĩ…</div></div>';
-  if (!ms.length) b = '<div class="none">Nhắn cho nhau ở đây. Gõ <b>@Gemini</b> để hỏi AI, ví dụ: "@Gemini tuần này ai sắp hết buổi?"</div>';
+  b = chOldBtn() + b; // đợt 11: older months on demand
+  if (!ms.length) b = chOldBtn() + '<div class="none">Nhắn cho nhau ở đây. Gõ <b>@Gemini</b> để hỏi AI, ví dụ: "@Gemini tuần này ai sắp hết buổi?"</div>';
   const comp = '<div class="comp"><button class="ic" data-act="chFile" title="Gửi tệp">' + I.clip + '</button><button class="at" data-act="chAt">@Gemini</button><textarea id="chIn" rows="1" placeholder="Nhắn tin…"></textarea><button class="ic send" data-act="chSend" title="Gửi">' + I.send + '</button><input type="file" id="chPick" multiple hidden></div>';
   return { title: 'Chat', mid: tabs, cls: 'chatsc', body: '<div class="msgs" id="msgs">' + b + '</div>', after: comp };
 }
@@ -2311,7 +2397,7 @@ function chRender(bottom) {
 function chAfterRender() {
   if (UI.page !== 'chat') return;
   CH.read = Math.max(CH.read || 0, CH.seen || 0, ...allMsgs().map((m) => m.ts)); chSave(); navBadge();
-  if (!document.hidden && CH.view === 'msg') { const r = Math.max(0, ...allMsgs().filter((m) => !m.mine && !m.ai && m.from !== ME).map((m) => m.ts)); if (r > (CH.mine.readTs || 0)) { CH.mine.readTs = r; CH.mine.pend = 1; chSave(); clearTimeout(chAfterRender.t); chAfterRender.t = setTimeout(() => chUpload().catch(() => {}), 1500); } }
+  if (!document.hidden && CH.view === 'msg') { const r = Math.max(0, ...allMsgs().filter((m) => !m.mine && !m.ai && m.from !== ME).map((m) => m.ts)); if (r > (CH.mine.readTs || 0)) { CH.mine.readTs = r; chMark(); chSave(); clearTimeout(chAfterRender.t); chAfterRender.t = setTimeout(() => chUpload().catch(() => {}), 1500); } }
   document.querySelectorAll('img[data-img]').forEach((im) => { const f = allMsgs().flatMap((m) => m.files || []).find((x) => x.id === im.dataset.img); if (f && !DEMO) imgUrl(f).then((u) => (im.src = u)).catch(() => im.replaceWith('🖼')); else im.replaceWith('🖼'); });
   const pick = $('#chPick'); if (pick) pick.onchange = () => { if (pick.files.length) chAttach([...pick.files]); pick.value = ''; };
   const ta = $('#chIn'); if (ta) { ta.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && PLAT !== 'android') { e.preventDefault(); ACT.chSend(); } }; ta.oninput = () => { ta.style.height = 'auto'; ta.style.height = Math.min(140, ta.scrollHeight) + 'px'; }; }
@@ -2322,6 +2408,7 @@ function navBadge() {
   if (D) { try { one('stu', mkWaiting().length); one('tien', owedCount()); } catch { /* */ } }
   try { if (navigator.setAppBadge) n ? navigator.setAppBadge(n) : navigator.clearAppBadge(); } catch { /* */ } }
 Object.assign(ACT, {
+  chOld: () => chLoadOld(),
   chView: (d) => { CH.view = d.v; render(); if (d.v === 'msg') { const s = $('#scroll'); if (s) s.scrollTop = s.scrollHeight; } },
   chExp: (d) => { CH.exp[d.id] = !CH.exp[d.id]; rerender(); },
   chSend: () => { const i = $('#chIn'); if (!i) return; const v = i.value; i.value = ''; i.style.height = 'auto'; chSend(v); },
