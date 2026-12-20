@@ -620,3 +620,76 @@ button.sday:active{transform:scale(.94)}
 .stile b{font-size:18px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .stile .sv{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}.stile .dl{flex:none}
 @media (min-width:700px){.stiles{grid-template-columns:repeat(3,1fr)}.stile.w2{grid-column:auto}}
+/* ---------- đợt 10 ---------- */
+:root{--pv:#8a8f98}
+@media (prefers-color-scheme:dark){:root{--pv:#6c727d}}
+/* compact student card */
+.sc.cc{padding:10px 10px 10px 0;gap:10px;margin:6px 0}
+.sc.cc .grow{min-width:0;gap:1px}.sc.cc .bar{margin:-10px 0}
+.sc.cc .l1{display:flex;align-items:center;gap:6px;min-width:0}
+.sc.cc .l1 .nm{flex:0 1 auto;min-width:0}
+.sc.cc .l1 .tg{margin:0;flex:none;font-size:11.5px;padding:0 6px}
+.sc.cc .l2{font-size:13px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sc.cc .l2 .low{color:var(--org);font-weight:600}.sc.cc .l2 .zero{color:var(--bad);font-weight:600}
+.sc.cc .cbtn{width:34px;height:34px;display:flex;align-items:center;justify-content:center;border-radius:50%;flex:none}
+.sc.cc .cbtn:hover{background:var(--soft)}
+.tg.priv{background:var(--acc2);color:var(--acc)}
+/* center attendance: Có mặt / Xin nghỉ / HV vắng (+ old Không phép) */
+.att3.n4{grid-template-columns:repeat(4,1fr)}
+.att3 .noshow.on{background:var(--org);border-color:var(--org);color:#fff}
+.att3h{margin:-6px 2px 10px;font-size:12.5px}
+.sday.noshow{background:var(--org);color:#fff;font-weight:600}
+.legend .noshow::before{background:var(--org)}
+.wev.st-noshow{opacity:.6}
+/* this lesson's length */
+.lenrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 8px}
+.lenrow .sub{font-size:12.5px}
+.lenrow .chips{display:flex;gap:6px;flex-wrap:wrap}
+.fc.sm{padding:2px 10px;font-size:12.5px}
+.lennote{margin:-2px 2px 10px;font-size:12.5px;color:var(--org)}
+.li.pk s{color:var(--sub);font-weight:400}.li.pk .shrt{color:var(--sub);font-weight:400}
+.mrow s,.kv s{color:var(--sub);font-weight:400;margin-right:4px}
+/* sheet back button (a sheet opened from another sheet) */
+.sheet .hd .ic.bk{margin-left:-8px}
+/* Việc riêng */
+.wev.pv{background:var(--pv);color:#fff}
+.ml.pv{color:var(--sub);border-left-color:var(--pv)}
+.pvrow{display:flex;align-items:center;gap:12px;width:100%;background:var(--card);border:1px dashed var(--line);border-radius:var(--r);padding:9px 12px 9px 0;margin:6px 0;overflow:hidden;text-align:left}
+.pvrow .bar{align-self:stretch;width:5px;border-radius:0 4px 4px 0;background:var(--pv);flex:none;margin:-9px 0}
+.pvrow .grow{display:flex;flex-direction:column;min-width:0}.pvrow b{font-weight:600}.pvrow small{color:var(--sub);font-size:12.5px}
+.qatitle{font-size:20px;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:8px 2px;margin:4px 0 8px;background:transparent}
+.qatitle:focus{box-shadow:none;border-bottom-color:var(--acc)}
+.banner.pvb{margin-top:10px}
+.row.two{display:flex;gap:8px}.row.two .btn{justify-content:center}
+.btn.pvb{color:var(--sub)}
+/* tap an empty spot: the 1-hour box and the small panel at the bottom (the calendar stays usable behind it) */
+.wdraft{position:absolute;left:2px;right:2px;border:2px solid var(--acc);border-radius:7px;background:color-mix(in srgb,var(--acc) 14%,transparent);z-index:4;touch-action:none;cursor:grab}
+.wdraft span{position:absolute;left:5px;top:2px;font-size:11px;font-weight:600;color:var(--acc);white-space:nowrap}
+.wdraft .hdl{position:absolute;width:22px;height:22px;display:block;touch-action:none;cursor:ns-resize}
+.wdraft .hdl::after{content:"";position:absolute;left:5px;top:5px;width:12px;height:12px;border-radius:50%;background:var(--acc);border:2px solid var(--card)}
+.wdraft .hdl.t{left:-11px;top:-11px}.wdraft .hdl.b{right:-11px;bottom:-11px}
+.sheet.qadd{background:transparent;pointer-events:none}
+.sheet.qadd .in{pointer-events:auto;box-shadow:0 -6px 24px rgba(0,0,0,.18);max-height:62vh;padding-top:4px}
+.qah{display:flex;align-items:center;gap:8px;padding:6px 0 0}
+.qah .btn.pri{min-width:84px;justify-content:center}
+.qaw{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:2px 0 10px}
+.qaw .tms{display:flex;align-items:center;gap:6px}.qaw .tms input{width:auto;padding:6px 8px}
+.qak{display:flex;gap:8px;margin:0 0 10px}
+.qasel{margin-bottom:4px}
+.qapick{max-height:30vh;overflow-y:auto}
+@media (min-width:900px){
+  .sheet.qadd{align-items:flex-end;justify-content:flex-end}
+  .sheet.qadd .in{max-width:400px;margin:0 24px 24px 0;border-radius:18px;max-height:70vh}
+}
+/* calendar import */
+.imr{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;margin:8px 0}
+.imr.off{opacity:.55}
+.imr .ih{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.imr .ih b{font-size:15.5px}.imr .ih small{color:var(--sub)}
+.imr select{margin-top:8px}
+.imr .imnew{display:grid;grid-template-columns:1fr 1fr;gap:6px 8px;margin-top:8px}
+.imr .imnew label{margin:0;font-size:12px}
+.imr .imnew .w2{grid-column:1/-1}
+.impick .btn{display:flex;width:100%;margin:6px 0;justify-content:flex-start;gap:10px}
+.impick .btn i{width:12px;height:12px;border-radius:50%;flex:none}
+.sheet.imp .in{padding:0 14px var(--safe-b)}
+.imfoot{position:sticky;bottom:0;background:var(--card);padding:10px 0 4px;display:flex;gap:8px;justify-content:flex-end;border-top:1px solid var(--line)}
