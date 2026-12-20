@@ -693,3 +693,13 @@ button.sday:active{transform:scale(.94)}
 .impick .btn i{width:12px;height:12px;border-radius:50%;flex:none}
 .sheet.imp .in{padding:0 14px var(--safe-b)}
 .imfoot{position:sticky;bottom:0;background:var(--card);padding:10px 0 4px;display:flex;gap:8px;justify-content:flex-end;border-top:1px solid var(--line)}
+/* đợt 10b: day sheet swipes ← → ; "Hôm nay" bar pinned above the bottom bar */
+.dsw{position:relative;overflow-x:clip;overflow-x:hidden;touch-action:pan-y}
+.dstrk{position:relative;will-change:transform}
+.dspane{position:absolute;top:0;width:100%;pointer-events:none}
+.dspane.prv{left:-100%}.dspane.nxt{left:100%}
+.dshd{font-weight:650;font-size:16px;margin:2px 0 6px}
+.tline.tbar{flex:none;margin:0;border-radius:0;border:0;border-top:1px solid var(--line);padding:9px 16px;font-size:14px;background:var(--card)}
+.tline.tbar.due{background:var(--orgb);color:var(--org);border-top-color:color-mix(in srgb,var(--org) 35%,transparent)}
+.tline.tbar.due svg{color:var(--org)}
+@media (min-width:900px){.tline.tbar{padding:10px 26px}}

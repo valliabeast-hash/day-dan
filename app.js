@@ -13,7 +13,7 @@
  * Hooks for later rounds: chat / @Gemini / Firebase (đợt 2), Android widget + "Dạy đàn" Google Calendar (đợt 3). */
 'use strict';
 (function () {
-const VER = '10.0';
+const VER = '10.1';
 const SCOPE = 'https://www.googleapis.com/auth/drive';
 const COLS = ['students', 'packs', 'att', 'extra', 'songs', 'notes', 'tabs', 'set', 'cmts', 'centers', 'pays', 'priv', 'imp']; // đợt 10: priv = Việc riêng, imp = dòng đã nhập từ Google Lịch / .ics
 const WD = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -634,8 +634,9 @@ function weekGrid(days, t) {
 const hmOf = (min) => pad(Math.floor(min / 60) % 24) + ':' + pad(min % 60);
 /* the small line under the grid: today at a glance, tap → today's list */
 function todayLine(t) {
-  const os = occsOn(t).filter((o) => stOf(o) !== 'cancel'), un = os.filter((o) => !stOf(o)).length;
-  return '<button class="tline" data-act="daySheet" data-d="' + t + '"><span class="grow">' + (os.length ? 'Hôm nay ' + os.length + ' buổi · ' + (un ? 'còn ' + un + ' chưa điểm danh' : 'đã điểm danh hết') : 'Hôm nay không có buổi nào') + '</span>' + I.right + '</button>';
+  const os = occsOn(t).filter((o) => stOf(o) !== 'cancel'), un = os.filter((o) => !stOf(o)).length, due = os.filter((o) => !stOf(o) && o.t <= nowHM()).length;
+  // đợt 10b: a thin bar pinned right above the bottom bar (always in sight); orange while a lesson that has started is not marked
+  return '<button class="tline tbar' + (due ? ' due' : '') + '" data-act="daySheet" data-d="' + t + '"><span class="grow">' + (os.length ? 'Hôm nay ' + os.length + ' buổi · ' + (un ? 'còn ' + un + ' chưa điểm danh' : 'đã điểm danh hết') : 'Hôm nay không có buổi nào') + '</span>' + I.right + '</button>';
 }
 /* a day's list (old Kết hợp): tick / Vắng / ⋯ and ＋ Thêm vào ngày này. Used by the day sheet and the Ngày view. */
 function dayList(d, inSheet) {
@@ -648,8 +649,44 @@ function dayList(d, inSheet) {
 function daySheet(ds) {
   daySheet.ds = ds;
   const keep = $('#sheet .in') && $('#sheet').classList.contains('daysh') ? $('#sheet .in').scrollTop : 0;
-  openSheet(hd((ds === today() ? 'Hôm nay · ' : '') + fullDate(ds)) + dayList(ds, 1), null, 'daysh', () => daySheet(ds));
+  openSheet(hd((ds === today() ? 'Hôm nay · ' : '') + fullDate(ds)) + '<div class="dsw" id="dsw"><div class="dstrk" id="dstrk">' + dayList(ds, 1) + '</div></div>', null, 'daysh', () => daySheet(ds));
   if (keep) $('#sheet .in').scrollTop = keep;
+  wireDaySwipe(ds);
+}
+/* đợt 10b: swipe the day sheet ← → for the next / previous day. The list follows the finger with the day before and after
+   beside it (like the week grid); past a quarter of the width or a flick it moves on, the title changes and the
+   calendar behind follows to that day's week. Same care as đợt 9: once sideways the page owns the touch (no fling). */
+function wireDaySwipe(ds) {
+  const el = $('#dsw'), tr = $('#dstrk'); if (!el || !tr) return;
+  let x0 = null, y0 = 0, t0 = 0, dx = 0, mode = '', W = 0, pid = null;
+  const set = (x, anim) => { tr.style.transition = anim ? 'transform .22s ease-out' : 'none'; tr.style.transform = x ? 'translateX(' + x + 'px)' : ''; };
+  const sides = () => { if (tr.querySelector('.dspane')) return; [[-1, 'prv'], [1, 'nxt']].forEach(([n, c]) => { const p = document.createElement('div'); p.className = 'dspane ' + c; p.setAttribute('aria-hidden', 'true'); const d2 = addDays(ds, n); p.innerHTML = '<div class="dshd">' + (d2 === today() ? 'Hôm nay · ' : '') + fullDate(d2) + '</div>' + dayList(d2, 1).replace(/ id="/g, ' data-xid="'); tr.appendChild(p); }); };
+  el.addEventListener('pointerdown', (e) => { if (e.button > 0 || !e.isPrimary || wireDaySwipe.busy || e.target.closest('input,select,textarea')) return; x0 = e.clientX; y0 = e.clientY; t0 = Date.now(); dx = 0; mode = ''; W = el.clientWidth || 300; pid = e.pointerId; });
+  el.addEventListener('pointermove', (e) => {
+    if (x0 == null || e.pointerId !== pid) return;
+    const mx = e.clientX - x0, my = e.clientY - y0;
+    if (!mode) { if (Math.abs(mx) > 8 && Math.abs(mx) > Math.abs(my) * 1.2) { mode = 'h'; try { el.setPointerCapture(pid); } catch { /* */ } sides(); el.classList.add('drag'); } else if (Math.abs(my) > 10) { x0 = null; return; } else return; }
+    dx = Math.max(-W, Math.min(W, mx)); set(dx);
+  });
+  el.addEventListener('touchmove', (e) => { if (mode === 'h' && e.cancelable) e.preventDefault(); }, { passive: false });
+  const end = (e) => {
+    if (x0 == null || (e && e.pointerId !== pid)) return;
+    x0 = null; if (mode !== 'h') return;
+    mode = ''; wireDaySwipe.drag = Date.now(); el.classList.remove('drag');
+    const fast = Math.abs(dx) > 30 && Date.now() - t0 < 300, n = e.type !== 'pointercancel' && (Math.abs(dx) > W * 0.25 || fast) ? (dx < 0 ? 1 : -1) : 0;
+    set(n ? -n * W : 0, true);
+    if (!n) return;
+    wireDaySwipe.busy = 1;
+    setTimeout(() => {
+      wireDaySwipe.busy = 0; const nd = addDays(ds, n), wk = mondayOf(nd) !== mondayOf(UI.cd) || UI.cv !== 'week';
+      daySheet.ds = nd; UI.cd = nd; const y = $('#sheet .in') ? $('#sheet .in').scrollTop : 0;
+      if (wk && UI.page === 'cal') rerender(); // render() redraws the open day sheet for daySheet.ds
+      if (!$('#dsw') || $('#sheet').querySelector('.hd h3').textContent.indexOf(fullDate(nd)) < 0) daySheet(nd);
+      if ($('#sheet .in') && y) $('#sheet .in').scrollTop = 0;
+    }, 230);
+  };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  el.addEventListener('click', (e) => { if (Date.now() - (wireDaySwipe.drag || 0) < 350) { e.stopPropagation(); e.preventDefault(); } }, true);
 }
 /* title tap: mini month with coloured dots + month chips; tap a day → go there and fold up.
    Đợt 8: the mini month sits on a 3-panel track (last / this / next month) that follows the finger;
@@ -791,7 +828,7 @@ function viewCal() {
   const top = (UI.cpop ? calDrop() : '') + mkStrip() + banners();
   if (!live('students').length) return { title, lead, right, body: top + '<div class="empty">Chưa có học viên.<br><br><button class="btn pri" data-act="editStu">Thêm học viên đầu tiên</button></div>', after2: wireCal };
   const b = calBody(cv, d, t);
-  return { title, lead, right, body: top + '<div id="calsw" class="calsw"><div class="cstrk" id="cstrk">' + b + '</div></div>', after2: wireCal, cls: 'calsc' };
+  return { title, lead, right, body: top + '<div id="calsw" class="calsw"><div class="cstrk" id="cstrk">' + b + '</div></div>', after: todayLine(t), after2: wireCal, cls: 'calsc' };
 }
 /* what the calendar shows for one week / day / month (also drawn beside it while swiping) */
 function calBody(cv, d, t) {
@@ -810,7 +847,7 @@ function calBody(cv, d, t) {
     b += dayList(d);
   } else {
     const mon = mondayOf(d), days = []; for (let i = 0; i < 7; i++) days.push(addDays(mon, i));
-    b += weekGrid(days, t) + todayLine(t) + '<div class="sub hint">Bấm số ngày để xem danh sách ngày đó. Chạm chỗ trống để thêm việc riêng hoặc buổi học.</div>';
+    b += weekGrid(days, t);
   }
   return b;
 }
