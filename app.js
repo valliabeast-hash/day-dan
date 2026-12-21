@@ -13,7 +13,7 @@
  * Hooks for later rounds: chat / @Gemini / Firebase (đợt 2), Android widget + "Dạy đàn" Google Calendar (đợt 3). */
 'use strict';
 (function () {
-const VER = '11.0';
+const VER = '12.0';
 const SCOPE = 'https://www.googleapis.com/auth/drive';
 const COLS = ['students', 'packs', 'att', 'extra', 'songs', 'notes', 'tabs', 'set', 'cmts', 'centers', 'pays', 'priv', 'imp']; // đợt 10: priv = Việc riêng, imp = dòng đã nhập từ Google Lịch / .ics
 const WD = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -947,13 +947,21 @@ function quickAdd(d, t, dur) {
   const ti = $('#qaTi'); if (ti && QA.kind === 'pv' && UI.wide) setTimeout(() => ti.focus(), 50);
   const q0 = $('#qaQ'); if (q0) q0.oninput = () => qaFilter();
 }
-function qaFilter() { const q0 = $('#qaQ'), v = q0 ? q0.value.toLowerCase() : ''; document.querySelectorAll('#qaL [data-n]').forEach((b) => b.classList.toggle('hide', !b.dataset.n.includes(v))); }
+function qaFilter() {
+  const q0 = $('#qaQ'), v = q0 ? q0.value.toLowerCase() : ''; document.querySelectorAll('#qaL [data-n]').forEach((b) => b.classList.toggle('hide', !b.dataset.n.includes(v)));
+  const nb = $('#qaL .qanew'); if (nb) nb.outerHTML = qaNewBtn(q0 ? q0.value.trim() : '');
+}
+/* đợt 12: "＋ Học viên mới" on top of the student list in the quick-add panel. It opens Thêm học viên with the typed name,
+   this weekday + time (+ length if the box was resized) as the weekly schedule, and the tapped day as the start date.
+   < / Hủy come back to the panel. After Lưu: if the student now has a lesson in the tapped spot, done;
+   if the schedule was removed, go on to Buổi lẻ at the tapped time, like picking an existing student. */
+const qaNewBtn = (q) => '<button class="sc qanew" data-act="qaNew"><span class="bar"></span><span class="grow"><span class="nm">' + I.plus + (q ? ' Thêm "' + esc(q) + '" làm học viên mới' : ' Học viên mới') + '</span><span class="nums">Lịch ' + WD[dOf(QA.d).getDay()] + ' ' + esc(QA.t) + ' hằng tuần, sửa được trước khi lưu</span></span></button>';
 function qaBody() {
   if (QA.kind === 'pv') return '<select id="qaR" class="qasel">' + Object.keys(REP).map((k) => '<option value="' + k + '">' + (k === 'w' ? 'Hằng tuần vào ' + WDL[dOf(QA.d).getDay()] : k === 'm' ? 'Hằng tháng ngày ' + dOf(QA.d).getDate() : REP[k]) + '</option>').join('') + '</select>';
   if (QA.kind === 'try') return '<div class="sub">Bấm Tiếp để ghi tên và SĐT người học thử.</div>';
   const studs = live('students').filter((x) => !x.off && !x.trial).sort((a, b) => a.name.localeCompare(b.name, 'vi'));
-  if (!studs.length) return '<div class="none">Chưa có học viên. <button class="btn sm" data-act="editStu">Thêm học viên</button></div>';
-  return '<div class="search">' + I.search + '<input id="qaQ" placeholder="Chọn học viên"></div><div class="pick qapick" id="qaL">' + studs.map((x) => '<button class="sc" style="--m:' + MON[monOf(x)].c + '" data-act="qaStu" data-id="' + x.id + '" data-n="' + esc(x.name.toLowerCase()) + '"><span class="bar"></span><span class="grow"><span class="nm">' + esc(x.name) + '</span><span class="nums">' + esc(wkText(x) || MON[monOf(x)].n) + '</span></span></button>').join('') + '</div>';
+  if (!studs.length) return '<div class="none">Chưa có học viên. <button class="btn sm" data-act="qaNew">Thêm học viên</button></div>';
+  return '<div class="search">' + I.search + '<input id="qaQ" placeholder="Chọn học viên"></div><div class="pick qapick" id="qaL">' + qaNewBtn() + studs.map((x) => '<button class="sc" style="--m:' + MON[monOf(x)].c + '" data-act="qaStu" data-id="' + x.id + '" data-n="' + esc(x.name.toLowerCase()) + '"><span class="bar"></span><span class="grow"><span class="nm">' + esc(x.name) + '</span><span class="nums">' + esc(wkText(x) || MON[monOf(x)].n) + '</span></span></button>').join('') + '</div>';
 }
 function qaRead() { const s = $('#qaS'), e = $('#qaE'); if (s && s.value) { const a = hmMin(s.value), b = e && e.value ? hmMin(e.value) : a + QA.dur; if (s.value !== QA.t || b - a !== QA.dur) QA.moved = true; QA.t = s.value; QA.dur = Math.max(15, b > a ? b - a : QA.dur); } }
 
@@ -1542,8 +1550,9 @@ function addDaySheet(d, sid, mode) {
   openSheet(h);
 }
 /* mode 'reg' = Đăng ký học after a trial: schedule, start date, first package */
-function editStuSheet(id, mode) {
-  const s = id ? stu(id) : { slots: [], start: today(), reg: today(), mon: 'piano' };
+function editStuSheet(id, mode, pre) {
+  const s = id ? stu(id) : Object.assign({ slots: [], start: today(), reg: today(), mon: 'piano' }, pre || {});
+  const qa = mode === 'qa';
   const reg = mode === 'reg', fresh = !id || reg;
   const f = (k, label, type = 'text', ph = '') => '<label>' + label + '</label><input id="s_' + k + '" type="' + type + '" value="' + esc(k === 'start' && reg ? today() : s[k] || '') + '" placeholder="' + esc(ph) + '">';
   const mon = monOf(s), slots = s.slots || [];
@@ -1561,8 +1570,11 @@ function editStuSheet(id, mode) {
   const extra = ['age', 'level', 'job', 'contact', 'addr', 'area', 'maps', 'note', 'makeupDays'].some((k) => s[k]);
   h += '<details class="more"' + (extra ? ' open' : '') + '><summary>Thêm thông tin</summary><div class="row"><div class="grow">' + f('age', 'Tuổi', 'number') + '</div><div class="grow">' + f('level', 'Trình độ', 'text', 'Mới học, Cấp 2…') + '</div></div>' + f('job', 'Nghề nghiệp') + f('contact', 'Liên hệ khác') + f('addr', 'Địa chỉ nhà') + f('area', 'Khu vực ngắn (hiện trên lịch)', 'text', 'Q12, Gò Vấp…') + f('maps', 'Link Google Maps', 'url', 'https://maps.app.goo.gl/…') + f('note', 'Ghi chú (một dòng)') + f('makeupDays', 'Hạn học bù riêng (ngày)', 'number', 'mặc định ' + S().makeupDays) + '</details>';
   const stop = id && !reg ? (s.off ? '<button class="btn" data-act="stuBack" data-id="' + id + '">Học lại</button><button class="btn bad" data-act="delStu" data-id="' + id + '">Xoá hẳn</button>' : '<button class="btn bad" data-act="stuStop" data-id="' + id + '">Ngưng học</button>') : '';
-  h += '<div class="foot">' + stop + '<button class="btn" data-act="close">Hủy</button><button class="btn pri" data-act="saveStu" data-id="' + (id || '') + '" data-mode="' + (mode || '') + '">' + (reg ? 'Đăng ký' : 'Lưu') + '</button></div>';
+  h += '<div class="foot">' + stop + '<button class="btn" data-act="' + (qa ? 'qaBack' : 'close') + '">Hủy</button><button class="btn pri" data-act="saveStu" data-id="' + (id || '') + '" data-mode="' + (mode || '') + '">' + (reg ? 'Đăng ký' : 'Lưu') + '</button></div>';
   openSheet(h);
+  if (qa) { // from the quick-add panel: X becomes < back to it
+    const x = $('#sheet .hd [data-act="close"]'); if (x) { x.dataset.act = 'qaBack'; x.innerHTML = I.back; x.title = 'Quay lại'; x.classList.add('bk'); x.parentNode.insertBefore(x, x.parentNode.firstChild); }
+  }
 }
 const locChips = (cur) => '<button class="fc' + (!cur ? ' on' : '') + '" data-act="locPick" data-l="">Dạy riêng</button>' + live('centers').sort((a, b) => a.name.localeCompare(b.name, 'vi')).map((c) => '<button class="fc' + (cur === c.id ? ' on' : '') + '" data-act="locPick" data-l="' + c.id + '">' + esc(c.name) + '</button>').join('') + '<button class="fc add" data-act="centerEdit" data-from="stu">' + I.plus + ' Trung tâm</button>';
 const pmChips = (cur) => [['pre', 'Đóng trước'], ['post', 'Đóng sau']].map(([k, l]) => '<button class="fc' + (cur === k ? ' on' : '') + '" data-act="pmPick" data-v="' + k + '">' + l + '</button>').join('');
@@ -1727,6 +1739,16 @@ const ACT = {
     closeSheet(false); toast('Đã thêm việc riêng ' + dm(QA.d) + ' ' + QA.t);
   },
   qaStu: (d) => { qaRead(); const dd = QA.d; UI.adT = QA.t; UI.adM = QA.moved ? QA.dur : 0; addDaySheet(dd, d.id); },
+  qaNew: () => {
+    qaRead(); const q0 = $('#qaQ');
+    QA.back = { d: QA.d, t: QA.t, dur: QA.dur, moved: QA.moved, q: q0 ? q0.value : '' };
+    editStuSheet('', 'qa', { name: QA.back.q.trim(), start: QA.d, slots: [{ wd: dOf(QA.d).getDay(), t: QA.t, dur: QA.dur }] });
+  },
+  qaBack: () => {
+    const b = QA.back; if (!b) return closeSheet(false);
+    QA.kind = 'ses'; QA.on = false; quickAdd(b.d, b.t, b.dur); QA.moved = b.moved;
+    const q0 = $('#qaQ'); if (q0 && b.q) { q0.value = b.q; qaFilter(); }
+  },
   impG: async () => {
     if (DEMO) return toast('Bản thử không đọc Google Lịch được.');
     openSheet(hd('Nhập từ Google Lịch') + '<div class="sub" id="impSt">Đang đọc danh sách lịch…</div>', null, 'small');
@@ -1806,6 +1828,11 @@ const ACT = {
     put('students', s);
     if ((!old || reg) && !loc && +v('pn') > 0) { const paid = $('#s_pp') && $('#s_pp').checked; put('packs', { id: uid(), sid: s.id, c: Date.now(), n: +v('pn'), fee: feeVal(v('pf')), d: v('start') || v('reg') || today(), pay: paid ? 'yes' : 'no', paid: paid ? today() : '' }); }
     if (!old) ensureCodes();
+    if (d.mode === 'qa' && QA.back) { // from the quick-add panel (đợt 12)
+      const b = QA.back; QA.back = null; closeSheet(false);
+      if (occsOn(b.d).some((o) => o.sid === s.id && o.t === b.t)) return toast('Đã thêm ' + name + ' · học ' + WD[dOf(b.d).getDay()] + ' ' + b.t + ' hằng tuần');
+      UI.adT = b.t; UI.adM = b.moved ? b.dur : 0; toast('Đã lưu ' + name + ' · thêm buổi lẻ ' + dm(b.d)); return addDaySheet(b.d, s.id, 'x');
+    }
     closeSheet(false); toast(reg ? 'Đã đăng ký học cho ' + name : 'Đã lưu ' + name);
   },
   delStu: (d) => { const s = stu(d.id); askYes('<h3>Xoá hẳn ' + esc(s.name) + '?</h3><p class="sub">Xoá cả các buổi, gói học, nhận xét đã ghi. Không lấy lại được.</p>', 'Xoá hẳn', () => { del('students', d.id); ['att', 'packs', 'extra', 'songs', 'cmts'].forEach((c) => live(c).filter((a) => a.sid === d.id).forEach((a) => del(c, a.id))); UI.sid = ''; }, 1, 2); },
