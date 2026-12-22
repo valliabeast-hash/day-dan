@@ -733,3 +733,5 @@ a.cfile[data-own]{-webkit-touch-callout:none}
 .pstat{margin-top:8px;padding:8px 10px;border-radius:9px;background:var(--soft);font-size:13px;line-height:1.45;display:grid;gap:4px}
 .pstat .bad{color:var(--bad)}
 .chseg button{padding-left:10px;padding-right:10px}
+/* đợt 15: what changes in the weekly times (Áp dụng từ ngày nào?) */
+.schg{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:10px 14px;margin:10px 0;line-height:1.7}.schg s{color:var(--sub)}

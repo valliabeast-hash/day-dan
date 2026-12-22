@@ -13,7 +13,7 @@
  * Hooks for later rounds: chat / @Gemini / Firebase (đợt 2), Android widget + "Dạy đàn" Google Calendar (đợt 3). */
 'use strict';
 (function () {
-const VER = '14.0';
+const VER = '15.0';
 const SCOPE = 'https://www.googleapis.com/auth/drive';
 const COLS = ['students', 'packs', 'att', 'extra', 'songs', 'notes', 'tabs', 'set', 'cmts', 'centers', 'pays', 'priv', 'imp', 'gem']; // đợt 10: priv = Việc riêng, imp = dòng đã nhập từ Google Lịch / .ics; đợt 14: gem = cuộc trò chuyện riêng với Gemini
 const WD = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -253,17 +253,31 @@ function syncBtn() {
 
 /* ---------- lessons, counting, make-ups ---------- */
 const stu = (id) => get('students', id);
+/* đợt 15: a weekly time can end. s.slots = the times now (or from slot.from on); s.slotsOld = times that ended (until = last day),
+   kept in their own field so an older app version, which knows nothing about `until`, can neither show them forever nor lose them on save.
+   slot.g links a time to the one it replaced. */
+const allSlots = (s) => (s.slotsOld || []).concat(s.slots || []);
+const slotOn = (z, ds) => !(z.from && ds < z.from) && !(z.until && ds > z.until);
+const slotsAt = (s, ds) => allSlots(s).filter((z) => slotOn(z, ds));
 function occsOn(ds) {
-  const wd = dOf(ds).getDay(), out = [];
+  const wd = dOf(ds).getDay(), out = [], seen = {};
   for (const s of live('students')) {
     if ((s.start && ds < s.start) || (s.off && ds > s.off)) continue;
-    for (const sl of s.slots || []) if (+sl.wd === wd && !(sl.from && ds < sl.from)) {
+    for (const sl of allSlots(s)) if (+sl.wd === wd && slotOn(sl, ds)) {
       const k = s.id + '|' + ds + '|' + sl.t, a = get('att', k);
+      if (seen[k]) continue; seen[k] = 1;
       if (a && a.moveTo) continue;
       out.push({ k, sid: s.id, d: ds, t: sl.t, dur: lenOf(a, +sl.dur || 60), full: +sl.dur || 60, a });
     }
   }
   for (const a of live('att')) if (a.moveTo && a.moveTo.d === ds && stu(a.sid)) { const [, od, ot] = a.id.split('|'); out.push({ k: a.id, sid: a.sid, d: ds, t: a.moveTo.t, dur: lenOf(a, a.dur || 60), full: a.dur || 60, a, moved: 1, od, ot }); }
+  // a lesson already marked always shows, even when its weekly time is gone (e.g. changed in an app version before 15);
+  // on a past day it stands for that day's unmarked lesson at the new time
+  for (const a of live('att')) if (a.st && !a.cancel && !a.moveTo && !seen[a.id] && !a.id.startsWith('x:') && a.id.split('|')[1] === ds && stu(a.sid)) {
+    const o = occByKey(a.id); if (!o) continue;
+    if (ds <= today()) { let n = -1; out.forEach((p, i) => { if (p.sid === a.sid && !p.moved && !p.gone && !stOf(p) && (n < 0 || Math.abs(hmMin(p.t) - hmMin(o.t)) < Math.abs(hmMin(out[n].t) - hmMin(o.t)))) n = i; }); if (n >= 0) out.splice(n, 1); }
+    out.push(Object.assign(o, { gone: 1 }));
+  }
   for (const x of live('extra')) if (x.d === ds && stu(x.sid)) { const a = get('att', 'x:' + x.id); out.push(Object.assign({ k: 'x:' + x.id, sid: x.sid, d: ds, t: x.t, dur: lenOf(a, +x.dur || 60), full: +x.dur || 60, a, x }, x.od ? { moved: 1, od: x.od, ot: x.ot } : {})); }
   return out.sort((a, b) => a.t.localeCompare(b.t));
 }
@@ -271,7 +285,7 @@ function occByKey(k) {
   const a = get('att', k);
   if (k.startsWith('x:')) { const x = get('extra', k.slice(2)); return x ? Object.assign({ k, sid: x.sid, d: x.d, t: x.t, dur: lenOf(a, +x.dur || 60), full: +x.dur || 60, a, x }, x.od ? { moved: 1, od: x.od, ot: x.ot } : {}) : null; }
   const [sid, d, t] = k.split('|'); const s = stu(sid); if (!s) return null;
-  const wd = dOf(d).getDay(), sl = (s.slots || []).find((z) => z.t === t && +z.wd === wd) || (s.slots || []).find((z) => z.t === t) || {};
+  const wd = dOf(d).getDay(), zs = allSlots(s), sl = zs.find((z) => z.t === t && +z.wd === wd && slotOn(z, d)) || zs.find((z) => z.t === t && +z.wd === wd) || zs.find((z) => z.t === t) || zs.find((z) => +z.wd === wd) || {};
   if (a && a.moveTo) { const f = a.dur || +sl.dur || 60; return { k, sid, d: a.moveTo.d, t: a.moveTo.t, dur: lenOf(a, f), full: f, a, moved: 1, od: d, ot: t }; }
   return { k, sid, d, t, dur: lenOf(a, +sl.dur || 60), full: +sl.dur || 60, a };
 }
@@ -421,6 +435,107 @@ function setAtt(o, st) {
   toast(a.st ? (ctr ? CST[a.st] || ST[a.st] : ST[a.st] + ' · còn ' + c.left + ' buổi') : 'Đã bỏ điểm danh');
 }
 
+/* ---------- đợt 15: change the weekly times from a chosen day on, the weeks before stay as they were ---------- */
+const slotEq = (a, b) => +a.wd === +b.wd && a.t === b.t && (+a.dur || 60) === (+b.dur || 60);
+const slotKey = (z) => z.wd + '|' + z.t + '|' + (+z.dur || 60);
+const firstWd = (ds, wd) => { let d = ds; while (dOf(d).getDay() !== +wd) d = addDays(d, 1); return d; };
+const daysTo = (a, b) => Math.round((dOf(b) - dOf(a)) / 864e5);
+/* what the edit form changed: rows = [{wd, t, dur, o: slotKey of the row's old time or ''}] */
+function slotDiff(old, rows) {
+  const left = (old || []).slice(), keep = [], chg = []; let rs = rows.slice();
+  const take = (f) => { rs = rs.filter((r) => { const i = left.findIndex((z) => f(z, r)); if (i < 0) return true; const z = left.splice(i, 1)[0]; if (slotEq(z, r)) keep.push(z); else chg.push({ z, r }); return false; }); };
+  take((z, r) => slotEq(z, r)); take((z, r) => r.o && slotKey(z) === r.o); take((z, r) => +z.wd === +r.wd); take(() => true); // the last one pairs "untick T4, tick T6"
+  return { keep, chg, add: rs, rem: left };
+}
+const slotChanged = (df) => df.chg.length + df.add.length + df.rem.length > 0;
+/* E = first day the old times no longer apply, N = first day of the new ones (the same day, except when one lesson is moved "and all after it").
+   lead = {od}: the lesson the teacher moved; it becomes the lesson of day N itself.
+   Lessons on or after E that already carry something follow along: the n-th old lesson becomes the n-th new one. Marked and moved ones keep their day and hour
+   (their new key gets moveTo, so the new time that week does not show up as a second lesson), cancelled ones stay cancelled at the new time. */
+function slotPlan(s, df, E, N, lead) {
+  const st0 = s.start || '', last = addDays(E, -1), pairs = [], fresh = [];
+  let olds = (s.slotsOld || []).map((z) => Object.assign({}, z));
+  const stop = (z, n) => {
+    pairs.push([z, n]);
+    if (z.g) olds.forEach((o) => { if (o.g === z.g && o.until >= E) { pairs.push([Object.assign({}, o), n]); o.until = last; } });
+    olds.push(Object.assign({}, z, { until: last }));
+  };
+  const mk = (r, g) => { const n = { wd: +r.wd, t: r.t, dur: +r.dur || 60 }; if (g) n.g = g; if (N > st0) n.from = N; fresh.push(n); return n; };
+  df.chg.forEach(({ z, r }) => { const g = z.g || uid(); stop(Object.assign({}, z, { g }), mk(r, g)); });
+  df.rem.forEach((z) => stop(z, null));
+  df.add.forEach((r) => mk(r, ''));
+  olds = olds.filter((o) => !(o.from && o.from > o.until) && !(st0 && st0 > o.until));
+  fresh.forEach((n) => { if (!n.from) return; const i = olds.findIndex((o) => slotEq(o, n) && o.until === addDays(n.from, -1)); if (i < 0) return; const o = olds.splice(i, 1)[0]; if (o.from) n.from = o.from; else delete n.from; }); // changed back: one time again
+  const ren = []; let kept = 0;
+  for (const [z, n] of pairs) {
+    const same = n && +z.wd === +n.wd && z.t === n.t;
+    const diff = !n ? 0 : lead ? daysTo(lead.od, N) : daysTo(firstWd(E, z.wd), firstWd(N, n.wd)), sh = Math.abs(diff) < 7 ? diff : diff % 7;
+    for (const a of live('att')) {
+      if (a.sid !== s.id || a.id.startsWith('x:') || !(a.st || a.cancel || a.moveTo || a.len)) continue;
+      const [, od, ot] = a.id.split('|'); if (ot !== z.t || od < E || dOf(od).getDay() !== +z.wd || !slotOn(z, od)) continue;
+      const isL = !!lead && od === lead.od; if (!isL && !same && (a.st || a.moveTo)) kept++;
+      if (!n || (same && !isL)) continue;
+      const nd = isL ? N : addDays(od, sh); if (nd < N) continue;
+      const b = Object.assign({}, a, { id: s.id + '|' + nd + '|' + n.t });
+      if (b.id === a.id) continue;
+      if (isL) { delete b.moveTo; delete b.dur; delete b.kept; b.d0 = nd; }
+      else if (a.moveTo) { if (a.moveTo.d === nd && a.moveTo.t === n.t) { delete b.moveTo; delete b.dur; delete b.kept; } }
+      else if (a.st && !a.cancel && !(a.st === 'excused' && nd === od && od > today())) { b.moveTo = { d: od, t: ot }; b.dur = +z.dur || 60; b.kept = 1; b.d0 = od; }
+      else { b.d0 = nd; if (+b.len === +n.dur) delete b.len; }
+      ren.push({ a, b });
+    }
+  }
+  const gone = {}; ren.forEach((x) => (gone[x.a.id] = 1));
+  return { slots: df.keep.concat(fresh).sort((a, b) => ((+a.wd + 6) % 7) - ((+b.wd + 6) % 7) || a.t.localeCompare(b.t)), slotsOld: olds, kept, ren: ren.filter((x) => { const y = get('att', x.b.id); return !(y && !gone[y.id] && (y.st || y.moveTo)); }) };
+}
+function slotSave(s, pl) {
+  const map = {}; pl.ren.forEach((x) => { map[x.a.id] = x.b.id; });
+  pl.ren.forEach((x) => del('att', x.a.id)); pl.ren.forEach((x) => put('att', x.b));
+  live('extra').filter((x) => x.mkOf && map[x.mkOf]).forEach((x) => put('extra', Object.assign({}, x, { mkOf: map[x.mkOf] })));
+  const r = Object.assign({}, s, { slots: pl.slots, slotsOld: pl.slotsOld }); if (!pl.slotsOld.length) delete r.slotsOld;
+  put('students', r); return r;
+}
+/* the next lesson still to come among the times that change (or the first one of an added time) */
+function slotNext(s, df) {
+  const t = today(), now = nowHM(), zs = df.chg.map((x) => x.z).concat(df.rem);
+  for (let i = 0; i < 70; i++) {
+    const ds = addDays(t, i), wd = dOf(ds).getDay();
+    if ((zs.length ? zs : df.add).some((z) => { if (+z.wd !== wd || (!i && z.t <= now) || (zs.length && (!slotOn(z, ds) || (s.start && ds < s.start)))) return false; const a = zs.length && get('att', s.id + '|' + ds + '|' + z.t); return !(a && (a.st || a.cancel || a.moveTo)); })) return ds;
+  }
+  return t;
+}
+const slotTx = (z, m) => WD[+z.wd] + ' ' + z.t + (m ? ' (' + lenTxt(+z.dur || 60) + ')' : '');
+function slotAskInfo() {
+  const el = $('#sfN'), q = slotAsk.q, D = $('#sfD') && $('#sfD').value; if (!el || !q || !D) return;
+  const st0 = q.s.start || '', pl = slotPlan(q.s, q.df, D, D), rs = q.df.chg.map((x) => x.r).concat(q.df.add);
+  const f = rs.map((r) => ({ d: firstWd(st0 && D < st0 ? st0 : D, r.wd), t: r.t })).sort((a, b) => (a.d + a.t).localeCompare(b.d + b.t))[0];
+  el.innerHTML = (st0 && D <= st0 ? 'Đổi cả các tuần trước, từ ngày bắt đầu học.' : 'Các buổi trước ' + fullDate(D) + ' giữ nguyên lịch cũ.') + (f ? ' Buổi đầu theo lịch mới: <b>' + fullDate(f.d) + ' · ' + f.t + '</b>.' : '') + (pl.kept ? '<br>' + pl.kept + ' buổi từ ngày này đã điểm danh hoặc đã dời, app giữ nguyên.' : '');
+}
+/* "Áp dụng từ ngày nào?" on top of the edit form; done(D) saves everything */
+function slotAsk(s, df, done) {
+  slotAsk.q = { s, df, done };
+  const li = df.chg.map(({ z, r }) => { const m = (+z.dur || 60) !== (+r.dur || 60); return '<s>' + slotTx(z, m) + '</s> → <b>' + slotTx(r, m) + '</b>'; }).concat(df.add.map((r) => 'Thêm <b>' + slotTx(r) + '</b>'), df.rem.map((z) => 'Bỏ <s>' + slotTx(z) + '</s>'));
+  sub(() => openSheet(hd('Áp dụng từ ngày nào?') + '<div class="sub">Đổi lịch học của ' + esc(s.name) + '</div><div class="schg">' + li.map((x) => '<div>' + x + '</div>').join('') + '</div><label>Từ ngày</label><input type="date" id="sfD" value="' + slotNext(s, df) + '"><div class="sub" id="sfN"></div><div class="foot"><button class="btn" data-act="close">Quay lại</button><button class="btn pri" data-act="slotAskOk">Lưu</button></div>', null, 'small'));
+  const i = $('#sfD'); i.oninput = i.onchange = slotAskInfo; slotAskInfo();
+}
+/* the weekly time a lesson comes from, when that time is still going on (not a one-off, not a time that already ended) */
+function weeklyOf(o) {
+  if (!o || o.x || o.gone) return null; const [sid, od, ot] = o.k.split('|'), s = stu(sid); if (!s || s.off) return null;
+  return (s.slots || []).find((z) => z.t === ot && +z.wd === dOf(od).getDay() && slotOn(z, od)) || null;
+}
+/* "Từ buổi này về sau": this lesson and all after it move; other weekly times and the weeks before stay */
+function moveOn(o, nd, nt) {
+  const z = weeklyOf(o); if (!z) return '';
+  const [sid, od, ot] = o.k.split('|'), wd = dOf(nd).getDay(); let s = stu(sid);
+  if (nd === od && nt === ot) return 'Chọn ngày hoặc giờ mới trước.';
+  if (daysTo(nd, od) >= 7) return 'Ngày mới sớm hơn buổi này từ một tuần trở lên. Mở buổi ở tuần muốn đổi rồi bấm Dời buổi.';
+  if ((s.slots || []).some((y) => y !== z && +y.wd === wd && y.t === nt)) return 'Học viên đã có lịch ' + WD[wd] + ' ' + nt + ' hằng tuần rồi.';
+  if (s.start && nd < s.start) { const b = s.start; s = Object.assign({}, s, { start: nd, slots: s.slots.map((y) => (y === z || y.from ? y : Object.assign({}, y, { from: b }))) }); }
+  const cur = (s.slots || []).find((y) => slotKey(y) === slotKey(z) && slotOn(y, od)) || z;
+  slotSave(s, slotPlan(s, { keep: s.slots.filter((y) => y !== cur), chg: [{ z: cur, r: { wd, t: nt, dur: cur.dur } }], add: [], rem: [] }, od, nd, { od }));
+  return '';
+}
+
 /* ---------- notifications (Android / PC) ---------- */
 function dayText(ds) { const os = occsOn(ds).filter((o) => stOf(o) !== 'cancel'); return os.length ? 'Hôm nay ' + os.length + ' buổi: ' + os.map((o) => o.t).join(', ') : ''; }
 async function notices() {
@@ -522,7 +637,10 @@ const wide = () => window.matchMedia('(min-width: 900px)').matches;
 const fullDate = (ds) => WDL[dOf(ds).getDay()] + ', ' + dm(ds) + (ds.slice(0, 4) !== today().slice(0, 4) ? '/' + ds.slice(0, 4) : '');
 const avatar = (name, c) => '<span class="av" style="--m:' + c + '">' + esc(((name || '?').trim().split(/\s+/).pop() || '?')[0].toUpperCase()) + '</span>';
 function tally(sid) { let p = 0, e = 0, a = 0, n = 0; for (const x of live('att')) if (x.sid === sid && !x.cancel && !isTrialAtt(x)) { if (x.st === 'present') p++; else if (x.st === 'excused') e++; else if (x.st === 'absent') a++; else if (x.st === 'noshow') n++; } return { p, e, a, n }; }
-const slotText = (s) => (s.slots || []).slice().sort((a, b) => ((+a.wd + 6) % 7) - ((+b.wd + 6) % 7)).map((z) => WD[+z.wd] + ' ' + z.t).join(', ');
+const slotList = (zs) => zs.slice().sort((a, b) => ((+a.wd + 6) % 7) - ((+b.wd + 6) % 7) || a.t.localeCompare(b.t)).map((z) => WD[+z.wd] + ' ' + z.t).join(', ');
+/* the times of today, then what changes later: "T4 08:15 · từ 30/12: T4 18:30" */
+const slotSteps = (s) => { const t = today(), ds = new Set(); allSlots(s).forEach((z) => { if (z.from && z.from > t) ds.add(z.from); if (z.until && z.until >= t) ds.add(addDays(z.until, 1)); }); return [...ds].sort(); };
+const slotText = (s) => [slotList(slotsAt(s, today()))].concat(slotSteps(s).map((d) => 'từ ' + dm(d) + ': ' + (slotList(slotsAt(s, d)) || 'chưa có lịch'))).filter(Boolean).join(' · ');
 const cmtsOf = (sid) => live('cmts').filter((c) => c.sid === sid).sort((a, b) => (b.d || '').localeCompare(a.d || '') || (b.c || b.u || 0) - (a.c || a.u || 0));
 
 /* Old lesson notes (att.learned / weak / hw) become dated "nhận xét". The old fields stay in the data. */
@@ -998,8 +1116,9 @@ function lowCard(s, c, lim) {
 }
 /* đợt 10: compact card. Line 1: name + where (center in orange, or "Riêng") + at most one tag that needs attention.
    Line 2 (grey): weekly days and time ("T3 · T5 15:00") and the count. Call / Zalo as small icons on the right. */
-const wkText = (s) => {
-  const by = {}; for (const z of (s.slots || []).slice().sort((a, b) => ((+a.wd + 6) % 7) - ((+b.wd + 6) % 7))) (by[z.t] = by[z.t] || []).push(WD[+z.wd]);
+const wkText = (s) => { const d = slotSteps(s)[0]; return wkList(slotsAt(s, today())) || (d ? 'từ ' + dm(d) + ': ' + wkList(slotsAt(s, d)) : ''); }; // the card stays one line: what is on now
+const wkList = (zs) => {
+  const by = {}; for (const z of zs.slice().sort((a, b) => ((+a.wd + 6) % 7) - ((+b.wd + 6) % 7))) (by[z.t] = by[z.t] || []).push(WD[+z.wd]);
   const di = (d) => (WD.indexOf(d) + 6) % 7;
   return Object.keys(by).sort((x, y) => di(by[x][0]) - di(by[y][0]) || x.localeCompare(y)).map((t) => by[t].join(' · ') + ' ' + t).join(', ');
 };
@@ -1491,7 +1610,7 @@ function sesSheet(k) {
   const o = occByKey(k); if (!o) return;
   const s = stu(o.sid), st = stOf(o), c = counts(o.sid), a = o.a || {};
   let h = hd(esc(s.name));
-  h += '<div class="sub">' + fullDate(o.d) + ' · ' + o.t + '–' + hmOf(hmMin(o.t) + o.dur) + ' (' + lenTxt(o.dur) + ')' + (s.area ? ' · ' + esc(s.area) : '') + '</div>' + (o.moved && o.od ? '<div class="banner mv">Dời từ ' + WDL[dOf(o.od).getDay()] + ', ' + dm(o.od) + ' · ' + o.ot + ' <button class="btn sm" data-act="unmove" data-k="' + esc(k) + '">Đưa về ngày cũ</button></div>' : '');
+  h += '<div class="sub">' + fullDate(o.d) + ' · ' + o.t + '–' + hmOf(hmMin(o.t) + o.dur) + ' (' + lenTxt(o.dur) + ')' + (s.area ? ' · ' + esc(s.area) : '') + '</div>' + (o.moved && o.od ? '<div class="banner mv">' + (a.kept ? 'Giữ ngày giờ cũ khi đổi lịch. Theo lịch mới: ' : 'Dời từ ') + WDL[dOf(o.od).getDay()] + ', ' + dm(o.od) + ' · ' + o.ot + ' <button class="btn sm" data-act="unmove" data-k="' + esc(k) + '">' + (a.kept ? 'Đưa sang giờ mới' : 'Đưa về ngày cũ') + '</button></div>' : '');
   h += '<div class="row chipsrow">' + (o.x && o.x.trial ? '<span class="tg try">Học thử · miễn phí, không trừ buổi</span>' : centerOf(s) ? '<span class="tg ctr">' + esc(centerOf(s).name) + '</span><span class="tg">' + esc(ctrMonthTxt(s.id, o.d.slice(0, 7))) + '</span>' : '<span class="tg">Còn ' + c.left + '/' + c.total + ' buổi</span>') + (o.x && o.x.mkOf ? '<span class="tg yel">Buổi học bù</span>' : '') + (s.maps ? '<a class="tg" href="' + esc(s.maps) + '" target="_blank" rel="noopener">Bản đồ</a>' : '') + '<button class="tg link" data-act="openStu" data-id="' + s.id + '">Trang học viên ›</button></div>';
   const ctr = centerOf(s) && !(o.x && o.x.trial), opts = ctr ? ['present', 'excused', 'noshow'].concat(st === 'absent' ? ['absent'] : []) : ['present', 'absent', 'excused'];
   h += '<div class="att3' + (opts.length > 3 ? ' n4' : '') + '">' + opts.map((x) => '<button class="' + x + (st === x ? ' on' : '') + '" data-act="att" data-k="' + esc(k) + '" data-st="' + x + '">' + (ctr ? CST[x] : ST[x]) + '</button>').join('') + '</div>';
@@ -1582,7 +1701,7 @@ function editStuSheet(id, mode, pre) {
   let h = hd(reg ? 'Đăng ký học · ' + esc(s.name) : id ? 'Sửa học viên' : 'Thêm học viên') + '<label>Tên *</label><input id="s_name" value="' + esc(s.name || '') + '" placeholder="Tên học viên"' + (id ? '' : ' autofocus') + '>';
   h += '<label>Môn</label><div class="chips" id="monC">' + Object.keys(MON).map((k) => '<button class="fc' + (k === mon ? ' on' : '') + '" style="--m:' + MON[k].c + '" data-act="monPick" data-m="' + k + '">' + MON[k].n + '</button>').join('') + '</div>';
   h += '<label>Nơi dạy</label><div class="chips" id="locC">' + locChips(editStuSheet.loc) + '</div>';
-  h += '<label>Lịch học (bấm thứ, rồi chọn giờ)</label><div class="wdays" id="wdC">' + [1, 2, 3, 4, 5, 6, 0].map((w) => '<button class="wd' + (slots.some((z) => +z.wd === w) ? ' on' : '') + '" data-act="wdTg" data-w="' + w + '">' + WD[w] + '</button>').join('') + '</div><div id="slots">' + slots.slice().sort((a, b) => ((+a.wd + 6) % 7) - ((+b.wd + 6) % 7)).map(slotRow).join('') + '</div>';
+  h += '<label>Lịch học (bấm thứ, rồi chọn giờ)</label><div class="wdays" id="wdC">' + [1, 2, 3, 4, 5, 6, 0].map((w) => '<button class="wd' + (slots.some((z) => +z.wd === w) ? ' on' : '') + '" data-act="wdTg" data-w="' + w + '">' + WD[w] + '</button>').join('') + '</div><div id="slots">' + slots.slice().sort((a, b) => ((+a.wd + 6) % 7) - ((+b.wd + 6) % 7)).map(slotRow).join('') + '</div>' + (() => { const o = (s.slotsOld || []).filter((z) => z.until >= today() && slotOn(z, today())); const n = slots.filter((z) => z.from && z.from > today()); return (n.length ? '<div class="sub" id="slN">' + n.map((z) => WD[+z.wd] + ' ' + z.t + ' bắt đầu từ ' + dm(z.from)).concat(o.map((z) => 'tới ' + dm(z.until) + ' vẫn học ' + WD[+z.wd] + ' ' + z.t)).join('; ') + '.</div>' : o.length ? '<div class="sub" id="slN">' + o.map((z) => WD[+z.wd] + ' ' + z.t + ' học tới hết ' + dm(z.until)).join('; ') + '.</div>' : ''); })();
   h += '<div class="row"><div class="grow">' + f('reg', 'Ngày đăng ký', 'date') + '</div><div class="grow">' + f('start', 'Ngày bắt đầu', 'date') + '</div></div>';
   h += f('phone', 'SĐT phụ huynh (để Gọi / Zalo)', 'tel', '0901 234 567');
   // học phí: only for Dạy riêng
@@ -1601,7 +1720,7 @@ function editStuSheet(id, mode, pre) {
 const locChips = (cur) => '<button class="fc' + (!cur ? ' on' : '') + '" data-act="locPick" data-l="">Dạy riêng</button>' + live('centers').sort((a, b) => a.name.localeCompare(b.name, 'vi')).map((c) => '<button class="fc' + (cur === c.id ? ' on' : '') + '" data-act="locPick" data-l="' + c.id + '">' + esc(c.name) + '</button>').join('') + '<button class="fc add" data-act="centerEdit" data-from="stu">' + I.plus + ' Trung tâm</button>';
 const pmChips = (cur) => [['pre', 'Đóng trước'], ['post', 'Đóng sau']].map(([k, l]) => '<button class="fc' + (cur === k ? ' on' : '') + '" data-act="pmPick" data-v="' + k + '">' + l + '</button>').join('');
 const pmHint = (v) => (v === 'pre' ? 'Đóng tiền khi bắt đầu gói. Gói chưa đóng hiện ở Tiền → Chưa thu.' : 'Học xong gói rồi đóng. Gói học hết mà chưa đóng hiện ở Tiền → Chưa thu.');
-const slotRow = (z) => '<div class="slot" data-w="' + z.wd + '"' + (z.from ? ' data-from="' + esc(z.from) + '"' : '') + '><b>' + WDL[+z.wd] + '</b><input type="time" value="' + esc(z.t || '17:00') + '"><input type="number" value="' + esc(z.dur || 60) + '" title="phút"><span class="sub">phút</span></div>';
+const slotRow = (z) => '<div class="slot" data-w="' + z.wd + '"' + (z.o === 0 ? '' : ' data-o="' + esc(slotKey(z)) + '"') + '><b>' + WDL[+z.wd] + '</b><input type="time" value="' + esc(z.t || '17:00') + '"><input type="number" value="' + esc(z.dur || 60) + '" title="phút"><span class="sub">phút</span></div>';
 function packSheet(id, sid) {
   // đợt 13: Gói mới starts as a copy of the last package (same number of sessions, same price of one session)
   const last = id ? null : packsOf(sid || UI.sid).slice(-1)[0];
@@ -1706,7 +1825,7 @@ const ACT = {
     const back = () => {
       const o2 = occByKey(d.k); if (!o2) return;
       if (o2.x) { const x = Object.assign({}, o2.x, { d: o2.od, t: o2.ot }); delete x.od; delete x.ot; put('extra', x); }
-      else { const a = Object.assign({}, get('att', d.k)); delete a.moveTo; delete a.dur; a.d0 = o2.od; put('att', a); }
+      else { const a = Object.assign({}, get('att', d.k)); delete a.moveTo; delete a.dur; delete a.kept; a.d0 = o2.od; put('att', a); }
       closeSheet(false); toast('Đã đưa về ' + dm(o2.od) + ' ' + o2.ot); rerender();
     };
     const st = stOf(o);
@@ -1715,7 +1834,7 @@ const ACT = {
   },
   adExtra: (d) => { const t = $('#adT').value; if (!t) return toast('Chọn giờ.'); put('extra', { id: uid(), sid: d.id, d: d.d, t, dur: +$('#adM').value || 60 }); closeSheet(false); toast('Đã thêm buổi lẻ ' + dm(d.d) + ' ' + t); },
   adMk: (d) => { const t = $('#adT').value; if (!t) return toast('Chọn giờ.'); put('extra', { id: uid(), sid: d.id, d: d.d, t, dur: +$('#adM').value || 60, mkOf: d.k }); closeSheet(false); toast('Đã xếp học bù ' + dm(d.d) + ' ' + t); },
-  adMove: (d) => { const t = $('#adT').value; if (!t) return toast('Chọn giờ.'); const o = occByKey(d.k); const a = Object.assign({ id: d.k, sid: o.sid }, get('att', d.k) || {}); a.moveTo = { d: d.d, t }; a.dur = +$('#adM').value || o.dur; a.d0 = d.d; put('att', a); closeSheet(false); toast('Đã dời buổi ' + dm(o.d) + ' sang ' + dm(d.d) + ' ' + t); },
+  adMove: (d) => { const t = $('#adT').value; if (!t) return toast('Chọn giờ.'); const o = occByKey(d.k); const a = Object.assign({ id: d.k, sid: o.sid }, get('att', d.k) || {}); a.moveTo = { d: d.d, t }; delete a.kept; a.dur = +$('#adM').value || o.dur; a.d0 = d.d; put('att', a); closeSheet(false); toast('Đã dời buổi ' + dm(o.d) + ' sang ' + dm(d.d) + ' ' + t); },
   attTick: (d) => { closePop(); const o = occByKey(d.k); setAtt(o, 'present'); rerender(); },
   absMenu: (d, el) => { const o = occByKey(d.k), st = stOf(o), cc = centerOf(stu(o.sid)) && !(o.x && o.x.trial); openPop(el, (cc ? ['excused', 'noshow'] : ['excused', 'absent']).map((x) => '<button class="' + (st === x ? 'on' : '') + '" data-act="absPick" data-k="' + esc(d.k) + '" data-st="' + x + '">' + (cc ? CST[x] : x === 'excused' ? 'Có phép' : 'Không phép') + (st === x ? ' <b>✓</b>' : '') + '</button>').join('')); },
   absPick: (d) => {
@@ -1793,11 +1912,22 @@ const ACT = {
   sesLen: (d) => { const o = occByKey(d.k); if (!o) return; const a = Object.assign({ id: d.k, sid: o.sid, d0: o.d }, get('att', d.k) || {}); if (+d.m === o.full) delete a.len; else a.len = +d.m; put('att', a); toast(+d.m === o.full ? 'Buổi này theo lịch: ' + lenTxt(o.full) : 'Buổi này ' + lenTxt(+d.m)); sesSheet(d.k); },
   cancelSes: (d) => askYes('<h3>Hủy buổi này?</h3><p class="sub">Không trừ buổi, không cần học bù.</p>', 'Hủy buổi', () => { const o = occByKey(d.k); const a = Object.assign({ id: d.k, sid: o.sid, d0: o.d }, get('att', d.k) || {}, { cancel: 1 }); delete a.st; delete a.mk; put('att', a); toast('Đã hủy buổi'); }, 1),
   uncancel: (d) => { const a = Object.assign({}, get('att', d.k)); delete a.cancel; put('att', a); if (sheetOpen()) sesSheet(d.k); else rerender(); },
-  moveSes: (d) => { const o = occByKey(d.k); openSheet(hd('Dời buổi') + '<div class="row"><div class="grow"><label>Ngày mới</label><input type="date" id="mD" value="' + o.d + '"></div><div class="grow"><label>Giờ mới</label><input type="time" id="mT" value="' + o.t + '"></div></div><div class="foot"><button class="btn" data-act="close">Quay lại</button><button class="btn pri" data-act="saveMove" data-k="' + esc(d.k) + '">Dời</button></div>'); },
+  moveSes: (d) => {
+    const o = occByKey(d.k), z = weeklyOf(o);
+    openSheet(hd('Dời buổi') + '<div class="row"><div class="grow"><label>Ngày mới</label><input type="date" id="mD" value="' + o.d + '"></div><div class="grow"><label>Giờ mới</label><input type="time" id="mT" value="' + o.t + '"></div></div>' +
+      (z ? '<label>Dời buổi nào?</label><div class="choose2"><button class="ch2" data-act="saveMove" data-k="' + esc(d.k) + '"><b>Chỉ buổi này</b><span class="sub">Các tuần khác vẫn ' + slotTx(z) + '</span></button><button class="ch2" data-act="saveMove" data-all="1" data-k="' + esc(d.k) + '"><b>Từ buổi này về sau</b><span class="sub" id="mvH"></span></button></div><div class="foot"><button class="btn" data-act="close">Quay lại</button></div>'
+        : '<div class="foot"><button class="btn" data-act="close">Quay lại</button><button class="btn pri" data-act="saveMove" data-k="' + esc(d.k) + '">Dời</button></div>'));
+    if (z) { const f = () => { const h = $('#mvH'), nd = $('#mD').value, nt = $('#mT').value; if (h) h.textContent = nd && nt && (WD[dOf(nd).getDay()] !== WD[+z.wd] || nt !== z.t) ? 'Đổi hẳn sang ' + WD[dOf(nd).getDay()] + ' ' + nt + ' hằng tuần, từ ' + dm(nd) + '. Các tuần trước giữ nguyên' : 'Đổi luôn giờ cố định, các tuần trước giữ nguyên'; }; ['mD', 'mT'].forEach((x) => { const i = $('#' + x); i.oninput = i.onchange = f; }); f(); }
+  },
   saveMove: (d) => {
     const o = occByKey(d.k), nd = $('#mD').value, nt = $('#mT').value; if (!nd || !nt) return toast('Chọn ngày và giờ.');
+    if (d.all) {
+      const e = moveOn(o, nd, nt); if (e) return toast(e);
+      closeSheet(false); if (sheetOpen()) closeSheet(false); return toast('Đã đổi lịch sang ' + WD[dOf(nd).getDay()] + ' ' + nt + ' hằng tuần, từ ' + dm(nd));
+    }
+    if (nd === o.d && nt === o.t) return toast('Chọn ngày hoặc giờ mới trước.');
     if (o.x) { const x = Object.assign({}, o.x, { d: nd, t: nt }); if (!x.od) { x.od = o.x.d; x.ot = o.x.t; } if (x.od === nd && x.ot === nt) { delete x.od; delete x.ot; } put('extra', x); }
-    else { const a = Object.assign({ id: d.k, sid: o.sid }, get('att', d.k) || {}); const [, od, ot] = d.k.split('|'); if (nd === od && nt === ot) delete a.moveTo; else { a.moveTo = { d: nd, t: nt }; a.dur = o.dur; } a.d0 = nd; put('att', a); }
+    else { const a = Object.assign({ id: d.k, sid: o.sid }, get('att', d.k) || {}); const [, od, ot] = d.k.split('|'); if (nd === od && nt === ot) delete a.moveTo; else { a.moveTo = { d: nd, t: nt }; a.dur = o.dur; } delete a.kept; a.d0 = nd; put('att', a); }
     closeSheet(false); toast('Đã dời sang ' + dm(nd) + ' ' + nt);
   },
   saveExtra: (d) => {
@@ -1838,16 +1968,24 @@ const ACT = {
     const w = d.w, box = $('#slots'), ex = box.querySelector('.slot[data-w="' + w + '"]');
     if (ex) { ex.remove(); el.classList.remove('on'); return; }
     el.classList.add('on'); const prev = box.querySelector('.slot input[type=time]');
-    box.insertAdjacentHTML('beforeend', slotRow({ wd: w, t: prev ? prev.value : '17:00', dur: 60 }));
+    box.insertAdjacentHTML('beforeend', slotRow({ wd: w, t: prev ? prev.value : '17:00', dur: 60, o: 0 }));
     [...box.children].sort((a, b) => ((+a.dataset.w + 6) % 7) - ((+b.dataset.w + 6) % 7)).forEach((x) => box.appendChild(x));
     const ni = box.querySelector('.slot[data-w="' + w + '"] input[type=time]'); if (ni) ni.focus();
   },
   saveStu: (d) => {
     const v = (k) => ($('#s_' + k) ? $('#s_' + k).value.trim() : '');
     const name = v('name'); if (!name) return toast('Nhập tên học viên.');
-    const slots = [...document.querySelectorAll('#slots .slot')].map((r) => { const [t, m] = r.querySelectorAll('input'); return Object.assign({ wd: +r.dataset.w, t: t.value, dur: +m.value || 60 }, r.dataset.from ? { from: r.dataset.from } : {}); }).filter((z) => z.t);
+    const slots = [...document.querySelectorAll('#slots .slot')].map((r) => { const [t, m] = r.querySelectorAll('input'); return { wd: +r.dataset.w, t: t.value, dur: +m.value || 60, o: r.dataset.o || '' }; }).filter((z) => z.t);
     const old = d.id ? stu(d.id) : null, reg = d.mode === 'reg', loc = editStuSheet.loc || '';
-    const s = Object.assign({}, old || { id: uid(), c: Date.now() }, { name, mon: editStuSheet.mon || 'piano', loc, payMode: editStuSheet.pm || 'pre', reg: v('reg'), start: v('start'), phone: v('phone'), age: v('age'), level: v('level'), job: v('job'), addr: v('addr'), area: v('area'), maps: v('maps'), contact: v('contact'), makeupDays: v('makeupDays'), note: v('note'), slots });
+    const s = Object.assign({}, old || { id: uid(), c: Date.now() }, { name, mon: editStuSheet.mon || 'piano', loc, payMode: editStuSheet.pm || 'pre', reg: v('reg'), start: v('start'), phone: v('phone'), age: v('age'), level: v('level'), job: v('job'), addr: v('addr'), area: v('area'), maps: v('maps'), contact: v('contact'), makeupDays: v('makeupDays'), note: v('note') });
+    // đợt 15: weekly times changed on a student who already has weeks behind → ask from which day; the weeks before keep the old times
+    const df = slotDiff(old ? old.slots : [], slots);
+    if (old && !reg && slotChanged(df)) {
+      const go = (D) => { const c = stu(old.id) || old, n = Object.assign({}, c, s, { slots: c.slots || [], u: c.u }); if (c.slotsOld) n.slotsOld = c.slotsOld; slotSave(n, slotPlan(n, slotDiff(n.slots, slots), D, D)); };
+      if (!s.start || s.start < today() || live('att').some((a) => a.sid === s.id)) return slotAsk(s, df, (D) => { go(D); toast('Đã lưu ' + name + ' · lịch mới từ ' + dm(s.start && D < s.start ? s.start : D)); });
+      go(s.start); closeSheet(false); return toast('Đã lưu ' + name);
+    }
+    if (!old || reg) s.slots = slots.map((z) => ({ wd: z.wd, t: z.t, dur: z.dur }));
     if (reg) { delete s.trial; s.trialRes = 'yes'; s.trialResAt = today(); }
     put('students', s);
     if ((!old || reg) && !loc && +v('pn') > 0) { const paid = $('#s_pp') && $('#s_pp').checked; const per = num(v('pf')); put('packs', { id: uid(), sid: s.id, c: Date.now(), n: +v('pn'), per: per || '', fee: per ? per * +v('pn') : '', d: v('start') || v('reg') || today(), pay: paid ? 'yes' : 'no', paid: paid ? today() : '' }); }
@@ -1859,6 +1997,7 @@ const ACT = {
     }
     closeSheet(false); toast(reg ? 'Đã đăng ký học cho ' + name : 'Đã lưu ' + name);
   },
+  slotAskOk: () => { const D = $('#sfD').value, q = slotAsk.q; if (!D) return toast('Chọn ngày.'); if (!q) return; slotAsk.q = null; closeSheet(false); if (sheetOpen()) closeSheet(false); q.done(D); rerender(); if (sheetOpen() && openSheet.cur) openSheet.cur(); },
   delStu: (d) => { const s = stu(d.id); askYes('<h3>Xoá hẳn ' + esc(s.name) + '?</h3><p class="sub">Xoá cả các buổi, gói học, nhận xét đã ghi. Không lấy lại được.</p>', 'Xoá hẳn', () => { del('students', d.id); ['att', 'packs', 'extra', 'songs', 'cmts'].forEach((c) => live(c).filter((a) => a.sid === d.id).forEach((a) => del(c, a.id))); UI.sid = ''; }, 1, 2); },
   stuStop: (d) => { const s = stu(d.id); askYes('<h3>Ngưng học: ' + esc(s.name) + '?</h3><p class="sub">Ẩn khỏi lịch từ ngày mai. Các buổi đã học, gói học, nhận xét vẫn giữ. Xem lại ở Học viên → Ngưng học, bấm Học lại khi cần.</p>', 'Ngưng học', () => { put('students', Object.assign({}, s, { off: today() })); toast('Đã chuyển ' + s.name + ' sang Ngưng học'); }, 1, 2); },
   stuBack: (d) => { const s = stu(d.id); const x = Object.assign({}, s, { off: '' }); if (x.trialRes === 'no') { delete x.trialRes; } put('students', x); if (sheetOpen()) closeSheet(false); toast(s.name + ' học lại'); rerender(); },
