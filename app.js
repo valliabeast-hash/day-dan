@@ -3170,7 +3170,9 @@ function openUrl(url) {
 
 /* ---------- demo data (preview only: ?demo=1) ---------- */
 function seedDemo() {
-  EMAIL = 'demo@thu'; ME = EMAIL; loadLocal(); if (live('students').length) return;
+  EMAIL = 'demo@thu'; ME = EMAIL; loadLocal(); const T0 = Math.min(Date.now() - 3600e3, ...CH.mine.msgs.map((m) => m.ts));
+  CH.others = { 'em@thu': { email: 'em@thu', name: 'Em', msgs: [{ id: 'd2', ts: T0 + 600e3, text: 'Được anh, 10h em qua Gò Vấp.' }, { id: 'd2b', ts: T0 + 650e3, text: 'Nhớ gửi em bài mới nha' }, { id: 'd3', ts: T0 + 900e3, text: 'Gửi anh bài mới', files: [{ id: 'f1', name: 'River Flows in You.pdf', size: 820000, mime: 'application/pdf', link: '#' }] }] } }; // every time: the other person is not saved in the demo
+  if (live('students').length) return;
   const t = today(), wd = dOf(t).getDay();
   const mk = (name, mon, area, slots, n, extra = {}) => { const s = Object.assign({ id: uid(), c: Date.now() - Math.random() * 1e8, name, mon, area, slots, reg: addDays(t, -35), start: addDays(t, -30), level: 'Cấp 1', phone: '0901 234 567' }, extra); put('students', s); put('packs', { id: uid(), sid: s.id, n, fee: '1600000', paid: addDays(t, -28) }); return s; };
   const a = mk('Bé An', 'piano', 'Q12', [{ wd, t: '08:15', dur: 60 }, { wd: (wd + 3) % 7, t: '08:15', dur: 60 }], 8, { maps: 'https://maps.google.com', addr: '12 Lê Văn Khương', note: 'Mẹ đón lúc 9h15' });
@@ -3193,8 +3195,7 @@ function seedDemo() {
   put('songs', { id: uid(), sid: a.id, name: 'Für Elise', status: 'doing' }); put('songs', { id: uid(), sid: a.id, name: 'Twinkle Twinkle', status: 'done' }); put('songs', { id: uid(), sid: b.id, name: 'River Flows in You', status: 'new' });
   const tb = uid(); put('tabs', { id: tb, name: 'Ý tưởng', o: 0 }); put('tabs', { id: uid(), name: 'Mua sắm', o: 1 });
   ensureCodes(); const ca = get('students', c.id).code, aa = get('students', a.id).code;
-  const T0 = Date.now() - 3600e3; CH.mine = { v: 1, email: ME, name: 'Minh', msgs: [{ id: 'd1', ts: T0, text: 'Chiều nay em dạy thay anh buổi Chị Hoa được không?' }] };
-  CH.others = { 'em@thu': { email: 'em@thu', name: 'Em', msgs: [{ id: 'd2', ts: T0 + 600e3, text: 'Được anh, 10h em qua Gò Vấp.' }, { id: 'd2b', ts: T0 + 650e3, text: 'Nhớ gửi em bài mới nha' }, { id: 'd3', ts: T0 + 900e3, text: 'Gửi anh bài mới', files: [{ id: 'f1', name: 'River Flows in You.pdf', size: 820000, mime: 'application/pdf', link: '#' }] }] } };
+  CH.mine = { v: 1, email: ME, name: 'Minh', msgs: [{ id: 'd1', ts: T0, text: 'Chiều nay em dạy thay anh buổi Chị Hoa được không?' }] };
   CH.mine.msgs.push({ id: 'd4', ts: T0 + 1200e3, text: '@Gemini tuần này học viên nào sắp hết buổi?' }, { id: 'd5', ts: T0 + 1210e3, ai: 1, text: 'Chào anh Minh! Theo dữ liệu hiện tại:\n- **' + ca + '** còn 0 buổi, nên nhắc đóng tiền gói mới.\n- **' + aa + '** còn 4/8 buổi và đang chờ 1 buổi học bù.\n\nGợi ý thêm:\n- Nhắn phụ huynh trước 2 buổi.\n- Ghi hạn đóng tiền vào nhận xét.\n- Với học viên hay nghỉ, xếp học bù ngay trong tuần.\n- Kiểm tra lại lịch tuần sau.\n- Hỏi phụ huynh về đàn ở nhà.\n- Chuẩn bị bài mới cho cấp 2.' }); CH.read = T0; chSave();
   put('notes', { id: uid(), title: 'Sách cho Khang', body: 'Mua Bastien cấp 2\nHỏi phụ huynh về đàn ở nhà', tab: tb });
   put('notes', { id: uid(), title: 'Note 1', body: '1. Giao tiếp với phụ huynh\n2. Nhắc lịch nghỉ Tết\n3. Chuẩn bị buổi biểu diễn nhỏ' });
