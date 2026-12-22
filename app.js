@@ -13,9 +13,9 @@
  * Hooks for later rounds: chat / @Gemini / Firebase (đợt 2), Android widget + "Dạy đàn" Google Calendar (đợt 3). */
 'use strict';
 (function () {
-const VER = '13.0';
+const VER = '14.0';
 const SCOPE = 'https://www.googleapis.com/auth/drive';
-const COLS = ['students', 'packs', 'att', 'extra', 'songs', 'notes', 'tabs', 'set', 'cmts', 'centers', 'pays', 'priv', 'imp']; // đợt 10: priv = Việc riêng, imp = dòng đã nhập từ Google Lịch / .ics
+const COLS = ['students', 'packs', 'att', 'extra', 'songs', 'notes', 'tabs', 'set', 'cmts', 'centers', 'pays', 'priv', 'imp', 'gem']; // đợt 10: priv = Việc riêng, imp = dòng đã nhập từ Google Lịch / .ics; đợt 14: gem = cuộc trò chuyện riêng với Gemini
 const WD = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 const WDL = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
 const CST = { present: 'Có mặt', excused: 'Xin nghỉ', noshow: 'HV vắng', absent: 'Không phép' }; // nút điểm danh cho học viên trung tâm
@@ -564,6 +564,7 @@ function render() {
   if (daySheet.ds && sheetOpen() && $('#sheet').classList.contains('daysh')) daySheet(daySheet.ds);
   if (QA.on && !$('#sheet').classList.contains('qadd')) QA.on = false;
   chAfterRender(); navBadge();
+  document.querySelectorAll('.utabs, .chtabs').forEach((r) => { const t = r.querySelector('.on'); if (t && r.scrollWidth > r.clientWidth) r.scrollLeft = Math.max(0, t.offsetLeft - (r.clientWidth - t.offsetWidth) / 2); }); // đợt 14: tab rows scroll sideways
 }
 const rerender = () => { render.keep = true; render(); };
 window.addEventListener('resize', () => { if (EMAIL && wide() !== UI.wide) rerender(); });
@@ -986,7 +987,15 @@ function attCard(o) {
     '<button class="ic sm" data-act="ses" data-sub="1" data-k="' + esc(o.k) + '" title="Dời, hủy, nhận xét">' + I.more + '</button></div>';
 }
 /* ---------- Học viên ---------- */
-const SF = { on: 'Đang học', unpaid: 'Chưa đóng', trial: 'Học thử', off: 'Ngưng học' };
+const SF = { on: 'Đang học', low: 'Sắp hết', unpaid: 'Chưa đóng', trial: 'Học thử', off: 'Ngưng học' };
+/* đợt 14: tab "Sắp hết" = private students (Dạy riêng, not trial, not stopped) who have used up their packages (red)
+   or have lowLeft sessions or fewer left (orange, same limit as the orange tag). Center students go month to month,
+   so they are never here; a center's unpaid salary stays in Tiền → Chưa thu. Fewest sessions left first. */
+const lowOf = (s, c, lim) => !s.off && !s.trial && !centerOf(s) && c.total > 0 && c.left <= lim;
+function lowCard(s, c, lim) {
+  const z = c.left <= 0, tag = z ? 'Hết buổi' + (c.left < 0 ? ' · học quá ' + -c.left : '') : 'Còn ' + c.left + ' buổi';
+  return '<div class="lowc' + (z ? ' zero' : '') + '">' + stuCard(s, c, lim, 1) + '<div class="lowa"><span class="tg ' + (z ? 'red' : 'org') + '">' + tag + '</span><span class="grow"></span><button class="btn sm pri" data-act="editPack" data-sid="' + s.id + '">' + I.plus + ' Gói mới</button>' + contactBtns(s, true) + '</div></div>';
+}
 /* đợt 10: compact card. Line 1: name + where (center in orange, or "Riêng") + at most one tag that needs attention.
    Line 2 (grey): weekly days and time ("T3 · T5 15:00") and the count. Call / Zalo as small icons on the right. */
 const wkText = (s) => {
@@ -994,7 +1003,7 @@ const wkText = (s) => {
   const di = (d) => (WD.indexOf(d) + 6) % 7;
   return Object.keys(by).sort((x, y) => di(by[x][0]) - di(by[y][0]) || x.localeCompare(y)).map((t) => by[t].join(' · ') + ' ' + t).join(', ');
 };
-function stuCard(s, c, lim) {
+function stuCard(s, c, lim, noC) {
   const ctr = centerOf(s), unpaid = !s.off && owesNow(s), mk = !s.off && makeups(s.id).filter((m) => !m.plan).length;
   const where = s.trial ? '<span class="tg try">Học thử</span>' : ctr ? '<span class="tg ctr">' + esc(ctrShort(ctr)) + '</span>' : '<span class="tg priv">Riêng</span>';
   const flag = unpaid ? '<span class="tg red">Chưa đóng</span>' : mk ? '<span class="tg org">chờ bù' + (mk > 1 ? ' ' + mk : '') + '</span>' : '';
@@ -1003,7 +1012,7 @@ function stuCard(s, c, lim) {
   if (s.trial) cnt = '';
   else if (ctr) { const m = ctrMonth(s.id, today().slice(0, 7)); cnt = s.off ? '' : 'T' + (+today().slice(5, 7)) + ' đã dạy ' + m.done + '/' + m.plan; }
   else cnt = c.total ? '<span class="' + (c.left <= 0 ? 'zero' : c.left <= lim ? 'low' : '') + '">còn ' + Math.max(0, c.left) + '/' + c.total + '</span>' : 'chưa có gói';
-  return '<div role="button" tabindex="0" class="sc cc' + (s.off ? ' off' : '') + (UI.sid === s.id ? ' sel' : '') + '" style="--m:' + MON[monOf(s)].c + '" data-act="openStu" data-id="' + s.id + '"><span class="bar"></span><span class="grow"><span class="l1"><span class="nm">' + esc(s.name) + '</span>' + where + flag + '</span><span class="l2">' + esc(when) + (cnt ? ' · ' + cnt : '') + '</span></span>' + contactBtns(s) + '</div>';
+  return '<div role="button" tabindex="0" class="sc cc' + (s.off ? ' off' : '') + (UI.sid === s.id ? ' sel' : '') + '" style="--m:' + MON[monOf(s)].c + '" data-act="openStu" data-id="' + s.id + '"><span class="bar"></span><span class="grow"><span class="l1"><span class="nm">' + esc(s.name) + '</span>' + where + flag + '</span><span class="l2">' + esc(when) + (cnt ? ' · ' + cnt : '') + '</span></span>' + (noC ? '' : contactBtns(s)) + '</div>';
 }
 /* "Chờ học bù" on top of Học viên: every student with a make-up still to do, nearest deadline first; tap to schedule */
 function mkSection() {
@@ -1018,17 +1027,20 @@ function mkSection() {
 }
 function stuList() {
   const ql = UI.sq.toLowerCase(), lim = +S().lowLeft, sf = SF[UI.sf] ? UI.sf : 'on';
-  const inSf = (s) => sf === 'off' ? !!s.off : s.off ? false : sf === 'trial' ? !!s.trial : sf === 'unpaid' ? owesNow(s) : true;
-  let all = live('students').filter((s) => inSf(s) && (UI.mon === 'all' || monOf(s) === UI.mon) && (!ql || (s.name + ' ' + (s.area || '')).toLowerCase().includes(ql)));
-  const cs = {}; all.forEach((s) => (cs[s.id] = counts(s.id)));
-  const by = { az: (a, b) => a.name.localeCompare(b.name, 'vi'), new: (a, b) => (b.c || 0) - (a.c || 0) || a.name.localeCompare(b.name, 'vi'), low: (a, b) => (cs[a.id].total ? cs[a.id].left : 999) - (cs[b.id].total ? cs[b.id].left : 999) }[UI.sort] || ((a, b) => 0);
+  const alive = live('students'), cs = {}; alive.forEach((s) => (cs[s.id] = counts(s.id)));
+  const inSf = (s) => sf === 'off' ? !!s.off : s.off ? false : sf === 'trial' ? !!s.trial : sf === 'unpaid' ? owesNow(s) : sf === 'low' ? lowOf(s, cs[s.id], lim) : true;
+  let all = alive.filter((s) => inSf(s) && (UI.mon === 'all' || monOf(s) === UI.mon) && (!ql || (s.name + ' ' + (s.area || '')).toLowerCase().includes(ql)));
+  const az = (a, b) => a.name.localeCompare(b.name, 'vi');
+  const by = sf === 'low' ? (a, b) => cs[a.id].left - cs[b.id].left || az(a, b) : { az, new: (a, b) => (b.c || 0) - (a.c || 0) || az(a, b), low: (a, b) => (cs[a.id].total ? cs[a.id].left : 999) - (cs[b.id].total ? cs[b.id].left : 999) }[UI.sort] || ((a, b) => 0);
   all = all.sort(by);
-  const alive = live('students'), nOf = { on: alive.filter((s) => !s.off).length, unpaid: alive.filter((s) => !s.off && owesNow(s)).length, trial: alive.filter((s) => !s.off && s.trial).length, off: alive.filter((s) => s.off).length };
-  let b = '<div class="utabs" role="tablist">' + Object.keys(SF).map((k) => '<button role="tab" class="' + (sf === k ? 'on' : '') + (k === 'unpaid' && nOf.unpaid ? ' warn' : '') + '" data-act="sfF" data-f="' + k + '" aria-selected="' + (sf === k) + '">' + SF[k] + '<i>' + nOf[k] + '</i></button>').join('') + '</div>';
+  const lows = alive.filter((s) => lowOf(s, cs[s.id], lim)), nOf = { on: alive.filter((s) => !s.off).length, low: lows.length, unpaid: alive.filter((s) => !s.off && owesNow(s)).length, trial: alive.filter((s) => !s.off && s.trial).length, off: alive.filter((s) => s.off).length };
+  const lowCls = lows.some((s) => cs[s.id].left <= 0) ? ' warn' : lows.length ? ' low' : '';
+  let b = '<div class="utabs" role="tablist">' + Object.keys(SF).map((k) => '<button role="tab" class="' + (sf === k ? 'on' : '') + (k === 'unpaid' && nOf.unpaid ? ' warn' : k === 'low' ? lowCls : '') + '" data-act="sfF" data-f="' + k + '" aria-selected="' + (sf === k) + '">' + SF[k] + '<i>' + nOf[k] + '</i></button>').join('') + '</div>';
   b += sf === 'on' && !ql ? mkSection() : '';
-  b += '<div class="srow"><div class="search">' + I.search + '<input placeholder="Tìm học viên" value="' + esc(UI.sq) + '" data-in="sq"></div>' + '<select data-sort="1" title="Sắp xếp"><option value="az"' + (UI.sort === 'az' ? ' selected' : '') + '>A–Z</option><option value="new"' + (UI.sort === 'new' ? ' selected' : '') + '>Mới thêm</option><option value="low"' + (UI.sort === 'low' ? ' selected' : '') + '>Sắp hết buổi</option></select></div>';
+  b += '<div class="srow"><div class="search">' + I.search + '<input placeholder="Tìm học viên" value="' + esc(UI.sq) + '" data-in="sq"></div>' + (sf === 'low' ? '</div>' : '<select data-sort="1" title="Sắp xếp"><option value="az"' + (UI.sort === 'az' ? ' selected' : '') + '>A–Z</option><option value="new"' + (UI.sort === 'new' ? ' selected' : '') + '>Mới thêm</option><option value="low"' + (UI.sort === 'low' ? ' selected' : '') + '>Sắp hết buổi</option></select></div>');
+  if (sf === 'low') b += '<div class="sub lowh">Học viên dạy riêng hết buổi (đỏ) hoặc còn ' + lim + ' buổi trở xuống (cam). Học viên trung tâm tính theo tháng nên không có ở đây.</div>';
   b += '<div class="filt mons"><div class="chips">' + [['all', 'Tất cả môn']].concat(Object.keys(MON).map((k) => [k, MON[k].n])).map(([k, l]) => '<button class="fc' + (UI.mon === k ? ' on' : '') + '" data-act="monF" data-m="' + k + '"' + (k !== 'all' ? ' style="--m:' + MON[k].c + '"' : '') + '>' + l + '</button>').join('') + '</div></div>';
-  b += all.map((s) => stuCard(s, cs[s.id], lim)).join('') || '<div class="none">' + (live('students').length ? (sf === 'off' ? 'Chưa có học viên nào ngưng học.' : sf === 'trial' ? 'Không có ai đang học thử.' : sf === 'unpaid' ? 'Không có ai chưa đóng học phí.' : 'Không có học viên nào khớp.') : 'Chưa có học viên nào.') + '</div>';
+  b += all.map((s) => sf === 'low' ? lowCard(s, cs[s.id], lim) : stuCard(s, cs[s.id], lim)).join('') || '<div class="none">' + (live('students').length ? (sf === 'off' ? 'Chưa có học viên nào ngưng học.' : sf === 'low' ? 'Chưa có ai sắp hết buổi.' : sf === 'trial' ? 'Không có ai đang học thử.' : sf === 'unpaid' ? 'Không có ai chưa đóng học phí.' : 'Không có học viên nào khớp.') : 'Chưa có học viên nào.') + '</div>';
   return b;
 }
 function viewStu() {
@@ -2047,8 +2059,10 @@ function chLoad() {
   // saved by an older version: one entry per person (their single file) → one cached file each, nothing downloaded again
   if (!c.of && c.others) for (const [em, o] of Object.entries(c.others)) if (o && o.msgs) CH.of[o.fid || 'old:' + em] = { em, ym: '', mod: o.mod || '', j: o };
   if (!CH.mine) CH.mine = { v: 1, email: ME, name: myName(), msgs: [] };
-  CH.pushTs = +(localStorage.getItem('dd.pusht.' + ME) || 0) || Math.max(Date.now(), ...CH.mine.msgs.map((m) => m.ts)); // never replay old messages
   if (!CH.upTs && !CH.mine.pend) CH.upTs = Math.max(0, ...CH.mine.msgs.map((m) => m.ts));
+  // never replay old messages; đợt 14: without a saved mark, start from the last message that reached Drive, so a message
+  // written while signed out (iPhone web token expired) is still announced once it uploads after signing in again
+  CH.pushTs = +(localStorage.getItem('dd.pusht.' + ME) || 0) || (CH.mine.pend && CH.upTs ? CH.upTs : Math.max(Date.now(), ...CH.mine.msgs.map((m) => m.ts)));
   chRebuild();
 }
 /* CH.others = one merged entry per other teacher, built from all their cached files */
@@ -2068,12 +2082,12 @@ function chSave() { localStorage.setItem(chKey(), JSON.stringify({ mine: CH.mine
 function myName() { return S().myName || localStorage.getItem('dd.gname.' + ME) || localStorage.getItem('dd.gname.' + EMAIL) || (ME.split('@')[0] || 'Mình'); }
 function allMsgs() {
   const out = [];
-  const add = (f, mine) => (f && f.msgs || []).forEach((m) => out.push(Object.assign({ from: f.email, name: m.ai ? 'Gemini' : (f.name || f.email), mine: mine && !m.ai }, m)));
+  const add = (f, mine) => (f && f.msgs || []).forEach((m) => out.push(Object.assign({ from: f.email, name: m.ai ? 'Gemini' : (f.name || f.email), by: mine ? myName() : (f.name || f.email), mine: mine && !m.ai }, m)));
   add(CH.mine, true); Object.values(CH.others).forEach((f) => add(f, false));
   return out.sort((a, b) => a.ts - b.ts);
 }
 const unread = () => allMsgs().filter((m) => !m.mine && !(m.ai && m.from === ME) && m.ts > (CH.read || 0)).length;
-function unionMsgs(a, b) { const m = {}; [...(a || []), ...(b || [])].forEach((x) => (m[x.id] = x)); return Object.values(m).sort((x, y) => x.ts - y.ts); }
+function unionMsgs(a, b) { const m = {}; [...(a || []), ...(b || [])].forEach((x) => { const o = m[x.id]; if (!o || (+x.e || 0) >= (+o.e || 0)) m[x.id] = x; }); return Object.values(m).sort((x, y) => x.ts - y.ts); } // đợt 14: e = edited (a file deleted); the newer edit wins
 /* a file of mine written by my other device: keep both */
 function chTakeMine(j) {
   if (!j) return false;
@@ -2084,7 +2098,7 @@ function chTakeMine(j) {
 /* a month file holds that month's messages, minus those already in my old single file (an older app on another
    device would otherwise show them twice) */
 const chOldIds = () => { const s = new Set(); for (const f of Object.values(CH.of || {})) if (f && f.em === ME && !f.ym) (f.ids || []).forEach((i) => s.add(i)); return s; };
-const chBody = (ym) => { const old = chOldIds(); return JSON.stringify({ v: 2, email: ME, name: CH.mine.name, month: ym, msgs: CH.mine.msgs.filter((m) => ymTs(m.ts) === ym && !old.has(m.id)), push: CH.mine.push || {}, pushHide: !!CH.mine.pushHide, readTs: +CH.mine.readTs || 0 }); };
+const chBody = (ym) => { const old = chOldIds(); return JSON.stringify({ v: 2, email: ME, name: CH.mine.name, month: ym, msgs: CH.mine.msgs.filter((m) => ymTs(m.ts) === ym && (!old.has(m.id) || m.e)), push: CH.mine.push || {}, pushHide: !!CH.mine.pushHide, readTs: +CH.mine.readTs || 0 }); };
 const chGet = async (id) => { const txt = await api('files/' + id + '?alt=media&supportsAllDrives=true', { text: true }); try { return JSON.parse(txt); } catch { return null; } };
 /* every chat file in the folder (all pages; the old 50-file limit would be reached after a couple of years) */
 async function chList(st) {
@@ -2180,7 +2194,6 @@ async function chSend(text, files) {
   const m = { id: uid(), ts: Date.now(), text }; if (files && files.length) m.files = files;
   CH.mine.msgs.push(m); chMark(ymTs(m.ts)); CH.read = CH.seen = Math.max(CH.seen || 0, m.ts); chSave(); chRender(true);
   chUpload().catch(() => {});
-  if (/@gemini\b/i.test(text)) askGemini(m).catch(() => {});
 }
 // files: resumable upload into "Tệp chat" (both teachers can open them; Gemini never reads them)
 async function chFolder() {
@@ -2248,9 +2261,9 @@ const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function mask(t) {
   t = String(t || '');
   for (const { name, code } of nameMap()) {
-    t = t.replace(new RegExp('(?<![\\p{L}\\p{N}])' + reEsc(name) + '(?![\\p{L}\\p{N}])', 'giu'), code);
+    t = t.replace(new RegExp('(^|[^\\p{L}\\p{N}])' + reEsc(name) + '(?![\\p{L}\\p{N}])', 'giu'), '$1' + code); // đợt 14: no look-behind (old iPhones)
     const last = name.trim().split(/\s+/).pop(); // Vietnamese given name ("Bé An" → "An"), only when written with a capital
-    if (last && last.length >= 2 && last !== name && /^\p{Lu}/u.test(last)) t = t.replace(new RegExp('(?<![\\p{L}\\p{N}])' + reEsc(last) + '(?![\\p{L}\\p{N}])', 'gu'), code);
+    if (last && last.length >= 2 && last !== name && /^\p{Lu}/u.test(last)) t = t.replace(new RegExp('(^|[^\\p{L}\\p{N}])' + reEsc(last) + '(?![\\p{L}\\p{N}])', 'gu'), '$1' + code);
   }
   return t;
 }
@@ -2298,26 +2311,66 @@ async function gemCall(contents, sys) {
   }
   throw last || new Error('Không gọi được Gemini.');
 }
-async function askGemini(m) {
+/* đợt 14: Gemini has its own section (Chat → Gemini), one private conversation per teacher. It is stored in the
+   teacher's own gv file (collection gem), so it follows them to their other devices and the other teacher never
+   sees it in the app (anyone with the Drive folder could still open the file). Gemini sees the masked numbers as
+   before (gemFacts) and the last 20 turns of this private conversation, no longer the shared chat.
+   "Gửi vào chat" copies one answer (and its question) into the shared chat as a Gemini card: { ai: 1, sh: 1, q }. */
+const gmList = () => live('gem').sort((a, b) => a.ts - b.ts);
+async function gmAsk(text, qid) {
+  text = String(text || '').trim(); if (!text && !qid) return;
+  if (!gKey()) return toast('Chưa có key Gemini. Dán key trong Cài đặt → Gemini.');
   if (CH.aiBusy) return toast('Gemini đang trả lời câu trước…');
+  const qm = qid ? get('gem', qid) : { id: uid(), ts: Date.now(), text }; if (!qm) return;
+  if (!qid) put('gem', qm);
   CH.aiBusy = true; chRender(true);
   try {
     await otherNames();
-    const hist = allMsgs().filter((x) => x.ts <= m.ts).slice(-30).map((x) => ({ role: x.ai ? 'model' : 'user', parts: [{ text: (x.ai ? '' : '[' + x.name + ']: ') + mask(x.text || '') + (x.files ? ' [gửi ' + x.files.length + ' tệp, Gemini không xem được]' : '') }] }));
+    const hist = gmList().filter((x) => x.ts <= qm.ts).slice(-20).map((x) => ({ role: x.ai ? 'model' : 'user', parts: [{ text: x.ai ? x.text || '' : mask(x.text || '') }] }));
     const merged = []; for (const h of hist) { const p = merged[merged.length - 1]; if (p && p.role === h.role) p.parts[0].text += '\n' + h.parts[0].text; else merged.push(h); }
-    if (merged[0] && merged[0].role === 'model') merged.shift();
-    const sys = 'Bạn là Gemini, trợ lý trong app "Dạy đàn" của hai giáo viên piano (anh Minh và em của Minh). Họ dạy đàn tại nhà học viên. ' +
-      'Trả lời bằng tiếng Việt, thân thiện, ngắn gọn như nhắn tin, đúng trọng tâm; dùng gạch đầu dòng khi liệt kê. Gọi người hỏi bằng tên của họ. ' +
+    while (merged[0] && merged[0].role === 'model') merged.shift();
+    const sys = 'Bạn là Gemini, trợ lý riêng của một giáo viên piano trong app "Dạy đàn" (anh Minh và em của Minh cùng dùng app; mỗi người có cuộc trò chuyện riêng với bạn). Người đang hỏi tên ' + myName() + '. Họ dạy đàn tại nhà học viên và ở trung tâm. ' +
+      'Trả lời bằng tiếng Việt, thân thiện, ngắn gọn như nhắn tin, đúng trọng tâm; dùng gạch đầu dòng khi liệt kê. ' +
       'Bạn giỏi về dạy piano: giáo trình, bài tập, kỹ thuật, cách giữ học viên chăm tập, cách nói chuyện với phụ huynh, sắp xếp lịch dạy. Có thể tra web khi cần thông tin mới. ' +
       'Học viên được gọi bằng mã (HV + số). Không bao giờ đoán hay hỏi tên thật, địa chỉ, liên hệ của học viên; app tự đổi mã thành tên khi hiện cho giáo viên, nên cứ dùng đúng mã. ' +
       'Khi được hỏi báo cáo (ai sắp hết buổi, ai cần đóng tiền, ai chờ học bù, tổng số buổi...), chỉ dựa vào DỮ LIỆU bên dưới, tính toán cẩn thận, nói rõ nếu dữ liệu không đủ. Không bịa số. ' +
       'Nếu có mục tien_tong thì đó chỉ là các con số tổng của giáo viên đang hỏi (đơn vị đồng); bạn không biết ai đóng hay chưa đóng. ' +
-      'Bạn không xem được tệp, ghi chú buổi học hay Note riêng; nếu được hỏi về chúng, nói vậy. Bạn chỉ trò chuyện và báo cáo, không thay đổi được gì trong app.\n\nDỮ LIỆU (của giáo viên đang hỏi, cập nhật lúc này):\n' + JSON.stringify(gemFacts());
+      'Bạn không xem được tin nhắn chung, tệp, ghi chú buổi học hay Note riêng; nếu được hỏi về chúng, nói vậy. Bạn chỉ trò chuyện và báo cáo, không thay đổi được gì trong app.\n\nDỮ LIỆU (của giáo viên đang hỏi, cập nhật lúc này):\n' + JSON.stringify(gemFacts());
     const r = await gemCall(merged, sys);
-    const a = { id: uid(), ts: Date.now(), ai: 1, re: m.id, text: r.text.replace(/@gemini/gi, 'Gemini') };
-    CH.mine.msgs.push(a); chMark(ymTs(a.ts)); CH.read = CH.seen = Math.max(CH.seen || 0, a.ts); chSave(); chUpload().catch(() => {});
+    put('gem', { id: uid(), ts: Math.max(Date.now(), qm.ts + 1), ai: 1, re: qm.id, model: r.model, text: r.text.replace(/@gemini/gi, 'Gemini') });
   } catch (e) { toast(e.message); }
   finally { CH.aiBusy = false; chRender(true); }
+}
+function gmShare(id) {
+  const a = get('gem', id); if (!a || a.del || !a.ai) return;
+  const qm = a.re ? get('gem', a.re) : null;
+  const m = { id: uid(), ts: Date.now(), ai: 1, sh: 1, q: qm && !qm.del ? String(qm.text || '').slice(0, 300) : '', text: a.text };
+  CH.mine.msgs.push(m); chMark(ymTs(m.ts)); CH.read = CH.seen = Math.max(CH.seen || 0, m.ts); chSave(); chUpload().catch(() => {});
+  put('gem', Object.assign({}, a, { sh: m.ts })); toast('Đã gửi vào chat'); chRender();
+}
+function gmView() {
+  const L = gmList();
+  let b = '<div class="gmintro">' + I.spark + '<span>Chỉ mình bạn thấy cuộc trò chuyện này trong app. Gemini chỉ thấy mã học viên (HV…) và các con số, không thấy tên, liên hệ, tin nhắn chung hay tệp. Bấm <b>Gửi vào chat</b> dưới câu trả lời để chia sẻ.</span></div>';
+  if (!gKey()) b += '<div class="card gmkey"><b>Chưa có key Gemini trên máy này</b><div class="sub">Lấy key miễn phí ở aistudio.google.com (Get API key), rồi dán vào Cài đặt → Gemini.</div><button class="btn sm pri" data-act="goSettings">Mở Cài đặt</button></div>';
+  let prev = null;
+  L.forEach((m, i) => {
+    const dt = new Date(m.ts);
+    if (!prev || dt.toDateString() !== new Date(prev.ts).toDateString()) b += '<div class="ctime">' + (dt.toDateString() === new Date().toDateString() ? 'Hôm nay' : WD[dt.getDay()] + ', ' + dm(ymd(dt))) + ' · ' + hm(m.ts) + '</div>';
+    if (m.ai) {
+      const txt = unmask(m.text || ''), long = txt.length > 420 || (txt.match(/\n/g) || []).length > 7, open = CH.exp[m.id];
+      b += '<div class="dm ai gm"><div class="aih">' + I.spark + '<b>Gemini</b><small>' + hm(m.ts) + '</small></div><div class="tx' + (long && !open ? ' fold' : '') + '">' + mdLite(txt) + '</div>' + (long ? '<button class="more" data-act="chExp" data-id="' + esc(m.id) + '">' + (open ? 'Thu gọn' : 'Xem thêm') + '</button>' : '') +
+        '<div class="gma">' + (m.sh ? '<span class="sub">Đã gửi vào chat ' + hm(m.sh) + '</span><button class="btn sm ghost" data-act="gmShare" data-id="' + esc(m.id) + '">Gửi lại</button>' : '<button class="btn sm" data-act="gmShare" data-id="' + esc(m.id) + '">' + I.send + ' Gửi vào chat</button>') + '</div></div>';
+    } else {
+      const nx = L[i + 1], open = !nx || !nx.ai;
+      b += '<div class="bm me first last"><div class="bc"><div class="bb">' + mdLite(m.text || '') + '</div></div></div>' + (open && !(CH.aiBusy && i === L.length - 1) ? '<div class="seen"><span>Chưa có trả lời</span><button class="btn sm ghost" data-act="gmRetry" data-id="' + esc(m.id) + '">Hỏi lại</button></div>' : '');
+    }
+    prev = m;
+  });
+  if (CH.aiBusy) b += '<div class="dm ai gm"><div class="aih">' + I.spark + '<b>Gemini</b></div><div class="tx sub">Đang nghĩ…</div></div>';
+  if (!L.length) b += '<div class="none">Hỏi Gemini bất cứ gì về dạy đàn, hoặc nhờ báo cáo, ví dụ: "tuần này ai sắp hết buổi?"</div>';
+  else b += '<div class="gmclr"><button class="btn sm ghost" data-act="gmClear">Xoá cuộc trò chuyện</button></div>';
+  const comp = '<div class="comp gmc"><textarea id="gmIn" rows="1" placeholder="Hỏi Gemini…"></textarea><button class="ic send" data-act="gmSend" title="Hỏi">' + I.send + '</button></div>';
+  return { body: '<div class="msgs" id="msgs">' + b + '</div>', after: comp };
 }
 
 
@@ -2361,26 +2414,83 @@ async function pushOff() {
   const id = localStorage.getItem('dd.pushid.' + ME); localStorage.removeItem('dd.push.' + ME);
   if (id && CH.mine.push && CH.mine.push[id] && !CH.mine.push[id].del) { CH.mine.push = Object.assign({}, CH.mine.push, { [id]: { del: 1, u: Date.now() } }); chMark(); /* đợt 11: a mark, so my other device does not bring it back */ chSave(); chUpload().catch(() => {}); }
 }
-/* after my chat file reached Drive: notify the other teacher's devices about my new messages (and my @Gemini answers) */
+/* after my chat file reached Drive: notify the other teacher's devices about my new messages (and Gemini answers I shared).
+   This runs on every device that sends, whether or not that device can receive push itself (an iPhone below iOS 16.4
+   cannot receive, but it still sends). đợt 14: the outcome is kept (dd.pushlast.<ME>) and shown in Cài đặt → Chat. */
+const pushLast = () => { try { return JSON.parse(localStorage.getItem('dd.pushlast.' + ME) || 'null'); } catch { return null; } };
+const pushLastSet = (o) => localStorage.setItem('dd.pushlast.' + ME, JSON.stringify(Object.assign({ ts: Date.now() }, o)));
 async function pushAfterUpload(snap) {
   const c = PCFG(); if (!c || !c.url || DEMO) return;
   const from = CH.pushTs || 0; CH.pushTs = Math.max(from, snap); localStorage.setItem('dd.pusht.' + ME, String(CH.pushTs));
-  const fresh = CH.mine.msgs.filter((m) => m.ts > from && m.ts <= snap); if (!fresh.length) return;
-  const last = fresh[fresh.length - 1], prev = last.ai ? 'Gemini trả lời' : unmask(last.text || (last.files && last.files.length ? '📎 ' + last.files[0].name : '')).slice(0, 120);
-  for (const f of Object.values(CH.others || {})) {
-    const toks = Object.values(f.push || {}).filter((x) => x && x.t && Date.now() - (x.u || 0) < 60 * 864e5).map((x) => x.t).slice(0, 8); if (!toks.length) continue;
+  const fresh = CH.mine.msgs.filter((m) => m.ts > from && m.ts <= snap && (!m.ai || m.sh)); if (!fresh.length) return;
+  const last = fresh[fresh.length - 1], prev = last.ai ? 'Gemini: ' + unmask(last.text || '').replace(/\s+/g, ' ').slice(0, 100) : unmask(last.text || (last.files && last.files.length ? '📎 ' + last.files[0].name : '')).slice(0, 120);
+  const people = Object.values(CH.others || {});
+  if (!people.length) return pushLastSet({ ok: 0, why: 'none', who: '' });
+  for (const f of people) {
+    const who = f.name || f.email, toks = Object.values(f.push || {}).filter((x) => x && x.t && Date.now() - (x.u || 0) < 60 * 864e5).map((x) => x.t).slice(0, 8);
+    if (!toks.length) { pushLastSet({ ok: 0, why: 'notok', who }); continue; }
     try {
       const tk = await AUTH.token(false);
-      await fetch(c.url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tk }, body: JSON.stringify({ to: toks, title: last.ai ? 'Gemini' : myName(), body: f.pushHide ? 'Có tin nhắn mới' : (fresh.length > 1 ? '(' + fresh.length + ' tin) ' : '') + prev, link: PLAT === 'web' ? location.origin + location.pathname + '?go=chat' : '' }) });
-    } catch { /* the app's own polling still brings the message */ }
+      const r = await fetch(c.url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tk }, body: JSON.stringify({ to: toks, title: myName(), body: f.pushHide ? 'Có tin nhắn mới' : (fresh.length > 1 ? '(' + fresh.length + ' tin) ' : '') + prev, link: PLAT === 'web' ? location.origin + location.pathname + '?go=chat' : '' }) });
+      const txt = await r.text().catch(() => ''); let j = null; try { j = JSON.parse(txt); } catch { /* plain text */ }
+      if (r.ok && j && j.sent > 0) pushLastSet({ ok: 1, who, sent: j.sent, n: toks.length });
+      else pushLastSet({ ok: 0, who, n: toks.length, code: r.status, why: r.ok ? 'fcm' : r.status === 403 || r.status === 401 ? 'deny' : 'worker', err: String((j && (j.err || j.error)) || txt || '').slice(0, 80) });
+    } catch (e) { pushLastSet({ ok: 0, who, n: toks.length, why: e instanceof NeedSignin ? 'signin' : 'net', err: String(e && e.message || e).slice(0, 80) }); /* the app's own polling still brings the message */ }
   }
+}
+/* đợt 14: Cài đặt → Chat status. Line 1: can this device receive push, and is it registered (and why not).
+   Line 2: the last push this device sent, ok or the error, in plain words. */
+function iosVer() { const m = /(?:iPhone|iPad|iPod).*? OS (\d+)(?:_(\d+))?/.exec(navigator.userAgent || ''); return m ? [+m[1], +(m[2] || 0)] : null; }
+function pushStatus() {
+  const c = PCFG(), id = localStorage.getItem('dd.pushid.' + ME), me = id && CH.mine && CH.mine.push && CH.mine.push[id], reg = me && me.t && !me.del;
+  let l1;
+  if (!c || !c.url) l1 = 'Bản này chưa bật thông báo đẩy.';
+  else if (PLAT === 'pc') l1 = 'PC không cần thông báo đẩy: app dưới khay tự báo tin mới.';
+  else if (PLAT === 'web' && !('PushManager' in window && 'serviceWorker' in navigator)) { const v = iosVer(); l1 = v && (v[0] < 16 || (v[0] === 16 && v[1] < 4)) ? 'Máy này không nhận được thông báo đẩy: iPhone đang chạy iOS ' + v[0] + '.' + v[1] + ', cần iOS 16.4 trở lên. Tin bạn gửi vẫn báo sang máy kia.' : v && !navigator.standalone ? 'Muốn nhận thông báo đẩy trên iPhone: mở app từ biểu tượng ở màn hình chính (Chia sẻ → Thêm vào MH chính), không mở trong Safari.' : 'Trình duyệt này không nhận được thông báo đẩy. Tin bạn gửi vẫn báo sang máy kia.'; }
+  else if (PLAT === 'android' && !(window.DDCap && DDCap.Push)) l1 = 'Bản Android này chưa có thông báo đẩy. Cập nhật app rồi tick lại.';
+  else if (!pushOn()) l1 = 'Chưa nhận thông báo đẩy trên máy này: tick ô ở trên.';
+  else if (!reg) l1 = 'Đã tick nhưng máy này chưa đăng ký xong. Bỏ tick rồi tick lại' + (PLAT === 'android' ? ' (cần làm lại sau khi cập nhật lên bản 23 trở lên).' : '.');
+  else l1 = 'Máy này đã đăng ký nhận thông báo đẩy (' + dm(ymd(new Date(me.u))) + ' ' + hm(me.u) + ').';
+  const L = pushLast(); let l2 = 'Chưa gửi thông báo nào từ máy này.';
+  if (L) {
+    const at = dm(ymd(new Date(L.ts))) + ' ' + hm(L.ts) + ': ', who = esc(L.who || 'người kia');
+    l2 = 'Lần gửi gần nhất ' + at + (L.ok ? 'đã báo tới ' + L.sent + ' máy của ' + who + '.' :
+      L.why === 'none' ? 'chưa có ai khác trong chat.' :
+      L.why === 'notok' ? who + ' chưa bật thông báo đẩy trên máy nào, nên không gửi được.' :
+      L.why === 'deny' ? 'bị máy chủ thông báo từ chối (lỗi ' + L.code + '). Cần dán lại mã worker.js mới lên Cloudflare, và kiểm tra Gmail của bạn có trong PUSH_EMAILS.' :
+      L.why === 'fcm' ? 'máy chủ nhận nhưng Firebase không giao được tới máy nào của ' + who + ' (có thể máy đó cần tick lại).' :
+      L.why === 'signin' ? 'chưa gửi được vì cần đăng nhập Google lại.' :
+      L.why === 'net' ? 'không kết nối được máy chủ thông báo' + (L.err ? ' (' + esc(L.err) + ')' : '') + '.' :
+      'máy chủ thông báo báo lỗi ' + (L.code || '') + (L.err ? ' (' + esc(L.err) + ')' : '') + '.');
+  }
+  return '<div class="pstat"><div><b>Máy này:</b> ' + l1 + '</div><div' + (L && !L.ok && L.why !== 'none' ? ' class="bad"' : '') + '><b>Gửi đi:</b> ' + l2 + '</div></div>';
 }
 
 /* ---------- chat view (Messenger style) ---------- */
 function mdLite(t) { return esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|\n)[*-] /g, '$1• ').replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>').replace(/@Gemini/gi, '<span class="at">@Gemini</span>').replace(/\n/g, '<br>'); }
-function fileChip(f) {
-  const img = /^image\//.test(f.mime || '') && f.size < 8e6;
-  return '<a class="cfile" href="' + esc(f.link) + '" target="_blank" rel="noopener">' + (img ? '<img data-img="' + esc(f.id) + '" alt="">' : '<span class="fi">' + I.file + '</span>') + '<span><b>' + esc(f.name) + '</b><small>' + kb(f.size || 0) + '</small></span></a>';
+function fileChip(f, m) {
+  if (f.del) return '<div class="cfile gone"><span class="fi">' + I.file + '</span><span><b>Tệp đã xoá</b><small>' + esc(f.name) + '</small></span></div>'; // đợt 14
+  const img = /^image\//.test(f.mime || '') && f.size < 8e6, own = m && m.mine && !m.ai; // đợt 14: only my own files can be deleted (⋯, long-press, right-click)
+  const a = '<a class="cfile" href="' + esc(f.link) + '" target="_blank" rel="noopener"' + (own ? ' data-own="1" data-m="' + esc(m.id) + '" data-f="' + esc(f.id) + '"' : '') + '>' + (img ? '<img data-img="' + esc(f.id) + '" alt="">' : '<span class="fi">' + I.file + '</span>') + '<span><b>' + esc(f.name) + '</b><small>' + kb(f.size || 0) + '</small></span></a>';
+  return own ? '<div class="cfw">' + a + '<button class="ic sm cfx" data-act="chFileMenu" data-m="' + esc(m.id) + '" data-f="' + esc(f.id) + '" title="Xoá tệp" aria-label="Tuỳ chọn tệp">' + I.more + '</button></div>' : a;
+}
+/* đợt 14: delete one of my chat files. The Drive file goes to the trash (Drive empties it after 30 days); the message
+   keeps a grey "Tệp đã xoá" line. The edit carries e (time), so my other device's older copy does not bring it back. */
+async function chDelFile(mid, fid) {
+  const m = CH.mine.msgs.find((x) => x.id === mid), f = m && (m.files || []).find((x) => x.id === fid);
+  if (!f || f.del) return;
+  if (!DEMO) {
+    try { await api('files/' + encodeURIComponent(fid) + '?supportsAllDrives=true&fields=id', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }); }
+    catch (e) { if (!/ 404/.test(e.message)) { toast(e instanceof NeedSignin ? 'Cần đăng nhập lại' : 'Chưa xoá được: ' + e.message); return; } }
+  }
+  const now = Date.now();
+  m.files = m.files.map((x) => (x.id === fid ? Object.assign({}, x, { del: now }) : x)); m.e = now;
+  if (CH.blobs[fid]) { URL.revokeObjectURL(CH.blobs[fid]); delete CH.blobs[fid]; }
+  chMark(ymTs(m.ts)); chSave(); chUpload().catch(() => {}); toast('Đã xoá tệp'); chRender();
+}
+function chFileMenu(mid, fid) {
+  const m = CH.mine.msgs.find((x) => x.id === mid), f = m && (m.files || []).find((x) => x.id === fid); if (!f || f.del) return;
+  openSheet(hd(esc(f.name)) + '<div class="menu"><a class="btn" href="' + esc(f.link) + '" target="_blank" rel="noopener">' + I.file + ' Mở tệp</a><button class="btn bad" data-act="chDelAsk" data-m="' + esc(mid) + '" data-f="' + esc(fid) + '">Xoá tệp</button></div>', null, 'small');
 }
 const PCOL = ['#2f6fe0', '#c2410c', '#0f766e', '#9333ea', '#be123c', '#4d7c0f'];
 const pcol = (s) => { let h = 0; for (const c of String(s || '')) h = (h * 31 + c.charCodeAt(0)) >>> 0; return PCOL[h % PCOL.length]; };
@@ -2388,10 +2498,11 @@ const hm = (ts) => new Date(ts).toLocaleTimeString('vi-VN', { hour: '2-digit', m
 CH.exp = CH.exp || {};
 function viewChat() {
   const ms = allMsgs();
-  const tabs = '<div class="seg sm chseg"><button class="' + (CH.view === 'msg' ? 'on' : '') + '" data-act="chView" data-v="msg">Tin nhắn</button><button class="' + (CH.view === 'files' ? 'on' : '') + '" data-act="chView" data-v="files">Tệp</button></div>';
+  const tabs = '<div class="seg sm chseg">' + [['msg', 'Tin nhắn'], ['files', 'Tệp'], ['gem', 'Gemini']].map(([k, l]) => '<button class="' + (CH.view === k ? 'on' : '') + '" data-act="chView" data-v="' + k + '">' + l + '</button>').join('') + '</div>';
+  if (CH.view === 'gem') return Object.assign({ title: 'Chat', mid: tabs, cls: 'chatsc' }, gmView()); // đợt 14
   if (CH.view === 'files') {
-    const fs = []; ms.forEach((m) => (m.files || []).forEach((f) => fs.push({ f, m })));
-    return { title: 'Chat', mid: tabs, body: (fs.reverse().map(({ f, m }) => '<div class="frow">' + fileChip(f) + '<div class="sub">' + esc(m.name) + ' · ' + new Date(m.ts).toLocaleString('vi-VN') + '</div></div>').join('') || '<div class="none">Chưa có tệp nào.</div>') + chOldBtn() };
+    const fs = []; ms.forEach((m) => (m.files || []).forEach((f) => { if (!f.del) fs.push({ f, m }); }));
+    return { title: 'Chat', mid: tabs, body: (fs.reverse().map(({ f, m }) => '<div class="frow">' + fileChip(f, m) + '<div class="sub">' + esc(m.name) + ' · ' + new Date(m.ts).toLocaleString('vi-VN') + '</div></div>').join('') || '<div class="none">Chưa có tệp nào.</div>') + chOldBtn() };
   }
   // Messenger style: my bubbles right, theirs left with a small avatar, Gemini its own card; "Đã xem" under my last message
   const av = (m, cls) => '<span class="av' + (cls || '') + '" style="--m:' + pcol(m.from) + '" title="' + esc(m.name || '') + '">' + esc(((m.name || '?').trim()[0] || '?').toUpperCase()) + '</span>';
@@ -2405,13 +2516,13 @@ function viewChat() {
     const gap = !prev || m.ts - prev.ts > 20 * 60e3 || dt.toDateString() !== pdt.toDateString();
     if (m.ai) {
       const txt = unmask(m.text || ''), long = txt.length > 420 || (txt.match(/\n/g) || []).length > 7, open = CH.exp[m.id];
-      b += '<div class="dm ai"><div class="aih">' + I.spark + '<b>Gemini</b><small>' + hm(m.ts) + '</small></div><div class="tx' + (long && !open ? ' fold' : '') + '">' + mdLite(txt) + '</div>' + (long ? '<button class="more" data-act="chExp" data-id="' + esc(m.id) + '">' + (open ? 'Thu gọn' : 'Xem thêm') + '</button>' : '') + '</div>';
+      b += '<div class="dm ai"><div class="aih">' + I.spark + '<b>Gemini</b><small>' + (m.sh ? esc(m.by) + ' gửi · ' : '') + hm(m.ts) + '</small></div>' + (m.q ? '<div class="gmq">' + esc(m.by) + ' hỏi: ' + esc(unmask(m.q)) + '</div>' : '') + '<div class="tx' + (long && !open ? ' fold' : '') + '">' + mdLite(txt) + '</div>' + (long ? '<button class="more" data-act="chExp" data-id="' + esc(m.id) + '">' + (open ? 'Thu gọn' : 'Xem thêm') + '</button>' : '') + '</div>';
       prev = m; return;
     }
     const nx = ms[i + 1];
     const first = gap || !prev || prev.ai || prev.from !== m.from || m.ts - prev.ts > 5 * 60e3;
     const last = !nx || nx.ai || nx.from !== m.from || nx.ts - m.ts > 5 * 60e3 || new Date(nx.ts).toDateString() !== dt.toDateString() || nx.ts - m.ts > 20 * 60e3;
-    const body = (m.text ? '<div class="bb" title="' + hm(m.ts) + '">' + mdLite(m.text) + '</div>' : '') + (m.files || []).map(fileChip).join('');
+    const body = (m.text ? '<div class="bb" title="' + hm(m.ts) + '">' + mdLite(m.text) + '</div>' : '') + (m.files || []).map((f) => fileChip(f, m)).join('');
     if (m.mine) b += '<div class="bm me' + (first ? ' first' : '') + (last ? ' last' : '') + '"><div class="bc">' + body + '</div></div>';
     else b += '<div class="bm them' + (first ? ' first' : '') + (last ? ' last' : '') + '">' + (last ? av(m) : '<span class="av sp"></span>') + '<div class="bc">' + (first ? '<div class="nmx">' + esc(m.name) + '</div>' : '') + body + '</div></div>';
     if (myLast && m.id === myLast.id) {
@@ -2422,16 +2533,16 @@ function viewChat() {
   });
   if (CH.aiBusy) b += '<div class="dm ai"><div class="aih">' + I.spark + '<b>Gemini</b></div><div class="tx sub">Đang nghĩ…</div></div>';
   b = chOldBtn() + b; // đợt 11: older months on demand
-  if (!ms.length) b = chOldBtn() + '<div class="none">Nhắn cho nhau ở đây. Gõ <b>@Gemini</b> để hỏi AI, ví dụ: "@Gemini tuần này ai sắp hết buổi?"</div>';
-  const comp = '<div class="comp"><button class="ic" data-act="chFile" title="Gửi tệp">' + I.clip + '</button><button class="at" data-act="chAt">@Gemini</button><textarea id="chIn" rows="1" placeholder="Nhắn tin…"></textarea><button class="ic send" data-act="chSend" title="Gửi">' + I.send + '</button><input type="file" id="chPick" multiple hidden></div>';
+  if (!ms.length) b = chOldBtn() + '<div class="none">Nhắn cho nhau ở đây. Muốn hỏi AI thì mở mục <b>Gemini</b> ở trên: đó là cuộc trò chuyện riêng của bạn.</div>';
+  const comp = '<div class="comp"><button class="ic" data-act="chFile" title="Gửi tệp">' + I.clip + '</button><textarea id="chIn" rows="1" placeholder="Nhắn tin…"></textarea><button class="ic send" data-act="chSend" title="Gửi">' + I.send + '</button><input type="file" id="chPick" multiple hidden></div>';
   return { title: 'Chat', mid: tabs, cls: 'chatsc', body: '<div class="msgs" id="msgs">' + b + '</div>', after: comp };
 }
 function chRender(bottom) {
   if (UI.page !== 'chat' || !$('#app')) return navBadge();
   if (sheetOpen()) return;
-  const keep = $('#chIn') ? $('#chIn').value : '';
+  const keep = $('#chIn') ? $('#chIn').value : '', keepG = $('#gmIn') ? $('#gmIn').value : null;
   const el = $('#scroll'); const atEnd = !el || el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-  rerender(); if ($('#chIn')) $('#chIn').value = keep;
+  rerender(); if ($('#chIn')) $('#chIn').value = keep; if ($('#gmIn') && keepG !== null) $('#gmIn').value = keepG;
   if (bottom || atEnd) { const s = $('#scroll'); if (s) s.scrollTop = s.scrollHeight; }
 }
 function chAfterRender() {
@@ -2441,6 +2552,19 @@ function chAfterRender() {
   document.querySelectorAll('img[data-img]').forEach((im) => { const f = allMsgs().flatMap((m) => m.files || []).find((x) => x.id === im.dataset.img); if (f && !DEMO) imgUrl(f).then((u) => (im.src = u)).catch(() => im.replaceWith('🖼')); else im.replaceWith('🖼'); });
   const pick = $('#chPick'); if (pick) pick.onchange = () => { if (pick.files.length) chAttach([...pick.files]); pick.value = ''; };
   const ta = $('#chIn'); if (ta) { ta.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && PLAT !== 'android') { e.preventDefault(); ACT.chSend(); } }; ta.oninput = () => { ta.style.height = 'auto'; ta.style.height = Math.min(140, ta.scrollHeight) + 'px'; }; }
+  const tg = $('#gmIn'); if (tg) { if (CH.gmDraft) { tg.value = CH.gmDraft; CH.gmDraft = ''; tg.focus(); } tg.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && PLAT !== 'android') { e.preventDefault(); ACT.gmSend(); } }; tg.oninput = () => { tg.style.height = 'auto'; tg.style.height = Math.min(140, tg.scrollHeight) + 'px'; }; }
+  chFileHold();
+}
+/* đợt 14: long-press (phone) or right-click (PC) on one of my files opens the same menu as ⋯ */
+function chFileHold() {
+  const box = $('#scroll'); if (!box || box.dataset.hold) return; box.dataset.hold = '1';
+  let tm = 0, x0 = 0, y0 = 0, fired = false;
+  const open = (a) => chFileMenu(a.dataset.m, a.dataset.f);
+  box.addEventListener('pointerdown', (e) => { const a = e.target.closest('a.cfile[data-own]'); fired = false; clearTimeout(tm); if (!a || e.button > 0) return; x0 = e.clientX; y0 = e.clientY; tm = setTimeout(() => { fired = true; open(a); }, 550); });
+  box.addEventListener('pointermove', (e) => { if (Math.abs(e.clientX - x0) + Math.abs(e.clientY - y0) > 10) clearTimeout(tm); });
+  ['pointerup', 'pointercancel', 'scroll'].forEach((ev) => box.addEventListener(ev, () => clearTimeout(tm), true));
+  box.addEventListener('click', (e) => { if (fired && e.target.closest('a.cfile')) { e.preventDefault(); e.stopPropagation(); fired = false; } }, true);
+  box.addEventListener('contextmenu', (e) => { const a = e.target.closest('a.cfile[data-own]'); if (!a) return; e.preventDefault(); clearTimeout(tm); if (!fired) open(a); });
 }
 function navBadge() {
   const one = (t, n) => document.querySelectorAll('.nav [data-t="' + t + '"] .badge').forEach((b) => { b.textContent = n > 9 ? '9+' : n; b.classList.toggle('hide', !n); });
@@ -2449,10 +2573,20 @@ function navBadge() {
   try { if (navigator.setAppBadge) n ? navigator.setAppBadge(n) : navigator.clearAppBadge(); } catch { /* */ } }
 Object.assign(ACT, {
   chOld: () => chLoadOld(),
-  chView: (d) => { CH.view = d.v; render(); if (d.v === 'msg') { const s = $('#scroll'); if (s) s.scrollTop = s.scrollHeight; } },
+  chView: (d) => { CH.view = d.v; render(); if (d.v !== 'files') { const s = $('#scroll'); if (s) s.scrollTop = s.scrollHeight; } },
   chExp: (d) => { CH.exp[d.id] = !CH.exp[d.id]; rerender(); },
-  chSend: () => { const i = $('#chIn'); if (!i) return; const v = i.value; i.value = ''; i.style.height = 'auto'; chSend(v); },
-  chAt: () => { const i = $('#chIn'); if (!i) return; if (!/@gemini/i.test(i.value)) i.value = '@Gemini ' + i.value; i.focus(); },
+  chSend: () => {
+    const i = $('#chIn'); if (!i) return; const v = i.value;
+    // đợt 14: Gemini is no longer in the shared chat; a message with @Gemini goes to the private Gemini section instead
+    if (/@gemini\b/i.test(v)) { CH.view = 'gem'; CH.gmDraft = v.replace(/@gemini\b[:,]?\s*/gi, '').trim(); render(); toast('Hỏi Gemini ở đây. Chỉ bạn thấy, bấm Gửi vào chat nếu muốn chia sẻ.'); return; }
+    i.value = ''; i.style.height = 'auto'; chSend(v);
+  },
+  gmSend: () => { const i = $('#gmIn'); if (!i || !i.value.trim()) return; const v = i.value; if (!gKey()) return toast('Chưa có key Gemini. Dán key trong Cài đặt → Gemini.'); if (CH.aiBusy) return toast('Gemini đang trả lời câu trước…'); i.value = ''; i.style.height = 'auto'; gmAsk(v); },
+  gmRetry: (d) => gmAsk('', d.id),
+  gmShare: (d) => gmShare(d.id),
+  gmClear: () => askYes('<h3>Xoá cuộc trò chuyện với Gemini?</h3><p class="sub">Xoá trên mọi máy của bạn. Những câu đã gửi vào chat chung vẫn giữ.</p>', 'Xoá', () => { gmList().forEach((x) => del('gem', x.id)); chRender(); }, 1),
+  chFileMenu: (d) => chFileMenu(d.m, d.f),
+  chDelAsk: (d) => { const m = CH.mine.msgs.find((x) => x.id === d.m), f = m && (m.files || []).find((x) => x.id === d.f); if (!f) return; askYes('<h3>Xoá tệp "' + esc(f.name) + '"?</h3><p class="sub">Tệp bị xoá khỏi Drive (vào thùng rác Drive), cả hai người không mở được nữa. Tin nhắn vẫn còn, ghi "Tệp đã xoá".</p>', 'Xoá tệp', () => chDelFile(d.m, d.f), 1, 2); },
   chFile: () => $('#chPick') && $('#chPick').click(),
   gKeySave: async () => { const v = $('#gKey').value.trim(); if (!v) return toast('Dán key trước.'); try { const ms = await gemModels(v); if (!ms.length) throw new Error('Key này không dùng được model Gemini nào.'); localStorage.setItem('dd.gkey.' + EMAIL, v); localStorage.setItem('dd.gmodel', ms[0]); toast('Đã lưu key · ' + ms[0]); rerender(); } catch (e) { toast(e.message); } },
   gKeyDel: () => askYes('<h3>Xoá key Gemini khỏi máy này?</h3>', 'Xoá', () => { localStorage.removeItem('dd.gkey.' + EMAIL); localStorage.removeItem('dd.gmodel'); }, 1),
@@ -2464,12 +2598,12 @@ function chatSettings() {
   const s = S();
   return '<div class="card"><b>Chat</b><label>Tên của bạn trong chat</label><input value="' + esc(myName()) + '" data-set="myName"><label class="chk"><input type="checkbox" ' + (s.chatHide ? 'checked' : '') + ' data-set="chatHide"> Thông báo chỉ ghi "Có tin nhắn mới" (ẩn nội dung)</label><div class="sub">' +
     (pushOn() ? 'Thông báo đẩy đang bật: tin mới báo cả khi app đã tắt.' : PLAT === 'web' ? 'Trên iPhone, tin mới hiện khi mở app (chưa có thông báo đẩy).' : PLAT === 'pc' ? 'Trên PC, app báo tin mới khi đang mở hoặc nằm dưới khay.' : 'Trên Android, app báo tin mới khi đang mở hoặc vừa dùng gần đây.') + '</div>' +
-    (pushReady() ? '<label class="chk"><input type="checkbox" id="pushTg" ' + (pushOn() ? 'checked' : '') + ' data-act="pushTg"> Thông báo đẩy khi app đã tắt (Firebase)</label>' : '') + '</div>' +
+    (pushReady() ? '<label class="chk"><input type="checkbox" id="pushTg" ' + (pushOn() ? 'checked' : '') + ' data-act="pushTg"> Thông báo đẩy khi app đã tắt (Firebase)</label>' : '') + pushStatus() + '</div>' +
     '<div class="card"><b>Gemini</b><div class="sub">' + (gKey() ? 'Đã có key trên máy này ●●●●' + esc(gKey().slice(-4)) + (localStorage.getItem('dd.gmodel') ? ' · ' + esc(localStorage.getItem('dd.gmodel')) : '') : 'Chưa có key. Lấy key miễn phí ở aistudio.google.com (Get API key) rồi dán vào đây.') + '</div>' +
     '<label>Key Gemini (chỉ lưu trên máy này)</label><div class="row"><input class="grow" id="gKey" type="password" placeholder="●●●●●●●●" autocomplete="off"><button class="btn sm" data-act="gKeySave">Lưu</button></div>' +
     (gKey() ? '<div class="foot fl"><button class="btn sm" data-act="gModel">Chọn model</button><button class="btn sm" data-act="gKeyDel">Xoá key</button></div>' : '') +
     '<label class="chk"><input type="checkbox" ' + (s.gemMoney !== false ? 'checked' : '') + ' data-set="gemMoney"> Cho Gemini đọc tổng tiền của tôi (chỉ con số tổng)</label>' +
-    '<div class="sub">Gemini chỉ thấy mã học viên (HV…), số buổi đã học / còn lại, ngày đóng tiền và số tệp' + (s.gemMoney !== false ? ', cùng tổng tiền tháng này và tháng trước (học phí đã thu, lương trung tâm, tổng chưa thu, không có tên và không biết ai nợ)' : '') + '. Không thấy tên thật, địa chỉ, liên hệ, nhận xét, ghi chú, Note riêng hay nội dung tệp.</div></div>';
+    '<div class="sub">Hỏi Gemini ở Chat → Gemini: cuộc trò chuyện riêng của bạn, người kia không thấy trong app. Gemini chỉ thấy mã học viên (HV…), số buổi đã học / còn lại, ngày đóng tiền và số tệp' + (s.gemMoney !== false ? ', cùng tổng tiền tháng này và tháng trước (học phí đã thu, lương trung tâm, tổng chưa thu, không có tên và không biết ai nợ)' : '') + '. Không thấy tên thật, địa chỉ, liên hệ, nhận xét, ghi chú, Note riêng hay nội dung tệp.</div></div>';
 }
 
 /* ---------- app updates (Android + PC), from the private GitHub releases daydan-android-N / daydan-pc-N ---------- */
