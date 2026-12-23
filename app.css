@@ -640,9 +640,10 @@ button.sday:active{transform:scale(.94)}
 .sc.cc .cbtn{width:34px;height:34px;display:flex;align-items:center;justify-content:center;border-radius:50%;flex:none}
 .sc.cc .cbtn:hover{background:var(--soft)}
 .tg.priv{background:var(--acc2);color:var(--acc)}
-/* center attendance: Có mặt / Xin nghỉ / HV vắng (+ old Không phép) */
+/* center attendance: same 3 buttons and colours as private (đợt 17); n4 = an old unpaid absent */
 .att3.n4{grid-template-columns:repeat(4,1fr)}
-.att3 .noshow.on{background:var(--org);border-color:var(--org);color:#fff}
+.att3 .noshow.on{background:var(--bad);border-color:var(--bad);color:#fff}
+.dd.on.noshow{background:var(--badb);border-color:var(--bad);color:var(--bad);font-weight:600}
 .att3h{margin:-6px 2px 10px;font-size:12.5px}
 .sday.noshow{background:var(--org);color:#fff;font-weight:600}
 .legend .noshow::before{background:var(--org)}

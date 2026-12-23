@@ -13,13 +13,13 @@
  * Hooks for later rounds: chat / @Gemini / Firebase (đợt 2), Android widget + "Dạy đàn" Google Calendar (đợt 3). */
 'use strict';
 (function () {
-const VER = '16.0';
+const VER = '17.0';
 const SCOPE = 'https://www.googleapis.com/auth/drive';
 const COLS = ['students', 'packs', 'att', 'extra', 'songs', 'notes', 'tabs', 'set', 'cmts', 'centers', 'pays', 'priv', 'imp', 'gem']; // đợt 10: priv = Việc riêng, imp = dòng đã nhập từ Google Lịch / .ics; đợt 14: gem = cuộc trò chuyện riêng với Gemini
 const WD = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 const WDL = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
-const CST = { present: 'Có mặt', excused: 'Xin nghỉ', noshow: 'HV vắng', absent: 'Không phép' }; // nút điểm danh cho học viên trung tâm
-const ST = { present: 'Có mặt', absent: 'Nghỉ không phép', excused: 'Nghỉ có phép', noshow: 'HV vắng' }; // noshow (đợt 10, trung tâm): GV có mặt, vẫn tính lương; HV mất buổi
+const CST = { present: 'Có mặt', noshow: 'Nghỉ không phép', excused: 'Nghỉ có phép', absent: 'Nghỉ không phép, không lương' }; // trung tâm (đợt 17: cùng 3 nút như học viên riêng). Không phép lưu là noshow = vẫn tính lương; absent chỉ còn ở buổi cũ trước đợt 10
+const ST = { present: 'Có mặt', absent: 'Nghỉ không phép', excused: 'Nghỉ có phép', noshow: 'Nghỉ không phép' }; // noshow (đợt 10, trung tâm): GV có mặt, vẫn tính lương; HV mất buổi
 const lenOf = (a, full) => (a && +a.len ? +a.len : full); // đợt 10: one lesson can be shorter / longer than the schedule (att.len, minutes)
 const SONG = { new: 'Mới', doing: 'Đang tập', done: 'Đã xong' };
 const DEMO = /[?&]demo=1/.test(location.search);
@@ -294,6 +294,8 @@ const stOf = (o) => (o.a && o.a.cancel ? 'cancel' : (o.a && o.a.st) || '');
 const xOfAtt = (a) => (a.id.startsWith('x:') ? get('extra', a.id.slice(2)) : null);
 const isTrialAtt = (a) => { const x = xOfAtt(a); return !!(x && x.trial); };
 const counted = (a) => !a.cancel && (a.st === 'present' || a.st === 'absent' || a.st === 'noshow' || (a.st === 'excused' && a.mk && a.mk.ded)) && !isTrialAtt(a);
+const ctrAtt = (o) => { const s = stu(o.sid); return !!(s && centerOf(s)) && !(o.x && o.x.trial); }; // buổi này điểm danh theo trung tâm
+const stName = (o, st) => (ctrAtt(o) ? CST : ST)[st];
 const paidSt = (st) => st === 'present' || st === 'noshow'; // trung tâm trả lương cho buổi này
 function counts(sid) {
   let used = 0;
@@ -432,7 +434,7 @@ function setAtt(o, st) {
   }
   a.d0 = o.d; put('att', a);
   const c = counts(o.sid), ctr = centerOf(stu(o.sid));
-  toast(a.st ? (ctr ? CST[a.st] || ST[a.st] : ST[a.st] + ' · còn ' + c.left + ' buổi') : 'Đã bỏ điểm danh');
+  toast(a.st ? (ctr ? stName(o, a.st) : ST[a.st] + ' · còn ' + c.left + ' buổi') : 'Đã bỏ điểm danh');
 }
 
 /* ---------- đợt 15: change the weekly times from a chosen day on, the weeks before stay as they were ---------- */
@@ -1098,7 +1100,7 @@ function qaRead() { const s = $('#qaS'), e = $('#qaE'); if (s && s.value) { cons
 
 /* ---------- Điểm danh ---------- */
 function attCard(o) {
-  const s = stu(o.sid), st = stOf(o), m = MON[monOf(s)].c, cc = centerOf(s) && !(o.x && o.x.trial), abs = st === 'excused' ? (cc ? 'Xin nghỉ' : 'Có phép') : st === 'absent' ? 'Không phép' : st === 'noshow' ? 'HV vắng' : '';
+  const s = stu(o.sid), st = stOf(o), m = MON[monOf(s)].c, abs = st === 'excused' ? 'Có phép' : st === 'absent' ? (ctrAtt(o) ? 'Không lương' : 'Không phép') : st === 'noshow' ? 'Không phép' : '';
   const tag = (o.x && o.x.trial ? '' : o.x && o.x.mkOf ? ' · học bù' : o.x ? ' · buổi lẻ' : '') + (o.moved && o.od ? ' · dời từ ' + WD[dOf(o.od).getDay()] + ' ' + dm(o.od) : o.moved ? ' · đã dời' : '');
   const ctr = centerOf(s), c = !ctr && !s.trial ? counts(s.id) : null, low = c && c.total && c.left <= +S().lowLeft;
   return '<div class="ac st-' + st + (UI.sid === s.id ? ' sel' : '') + '" style="--m:' + m + '" data-act="openStu" data-id="' + s.id + '"><span class="bar"></span><div class="grow"><div class="nm">' + esc(s.name) + (o.x && o.x.trial ? '<span class="tg try">Học thử</span>' : '') + (low ? '<span class="tg org">còn ' + Math.max(0, c.left) + '</span>' : '') + '</div><div class="sub">' + o.t + ' · ' + MON[monOf(s)].n + esc(tag) + (!ctr && s.area ? ' · ' + esc(s.area) : '') + (ctr ? ' <span class="tg ctr">' + esc(ctrShort(ctr)) + '</span>' : '') + '</div></div>' +
@@ -1187,7 +1189,7 @@ function stuCal(s) {
     if (!k && occsOn(ds).some((o) => o.sid === s.id && stOf(o) !== 'cancel')) k = 'plan';
     h += '<button class="sday ' + k + (mo && dOf(ds).getMonth() !== m ? ' out' : '') + (ds === t ? ' today' : '') + '" data-act="scday" data-d="' + ds + '" data-id="' + s.id + '">' + dOf(ds).getDate() + '</button>';
   }
-  return h + '</div><div class="legend"><span class="present">Có mặt</span>' + (centerOf(s) ? '<span class="excused">Xin nghỉ</span><span class="noshow">HV vắng</span>' : '<span class="excused">Có phép</span><span class="absent">Không phép</span>') + '<span class="plan">Có lịch</span></div><div class="sub">Bấm một ngày để điểm danh, dời, hủy buổi hoặc thêm buổi.</div></div>';
+  return h + '</div><div class="legend"><span class="present">Có mặt</span>' + '<span class="excused">Có phép</span><span class="' + (centerOf(s) ? 'noshow' : 'absent') + '">Không phép</span>' + '<span class="plan">Có lịch</span></div><div class="sub">Bấm một ngày để điểm danh, dời, hủy buổi hoặc thêm buổi.</div></div>';
 }
 function packRows(s) {
   const ps = packsOf(s.id).slice().reverse();
@@ -1204,7 +1206,7 @@ function stuDetail(s) {
   if (s.trial && !s.off) b += '<div class="card trybox"><b>Học thử ' + (s.trialD ? WDL[dOf(s.trialD).getDay()] + ', ' + dm(s.trialD) : '') + '</b><div class="sub">Buổi học thử miễn phí, không trừ buổi, không tính tiền. Sau buổi học thử:</div><div class="foot fl"><button class="btn pri" data-act="trialYes" data-id="' + s.id + '">Đăng ký học</button><button class="btn" data-act="trialNo" data-id="' + s.id + '">Không học</button></div></div>';
   if (s.off) b += '<div class="banner">Ngưng học từ ' + dmy(s.off) + '. Lịch sử vẫn giữ. <button class="btn sm" data-act="stuBack" data-id="' + s.id + '">Học lại</button></div>';
   if (s.trial) b += '<div class="kvs">' + row('SĐT phụ huynh', esc(s.phone || '–')) + row('Ngày thêm', dmy(s.reg) || '–') + '</div>';
-  else if (ctr) b += '<div class="kvs">' + ctrRow(ctr) + (s.off ? '' : row('Tháng ' + (+today().slice(5, 7)), (() => { const mm = ctrMonth(s.id, today().slice(0, 7)); return 'đã dạy ' + mm.done + '/' + mm.plan + ' buổi'; })())) + row('Lịch học', esc(slotText(s)) || '–') + row('Ngày bắt đầu', dmy(s.start) || '–') + row('Có mặt', tl.p, 'p') + row('Xin nghỉ', tl.e, 'e') + row('HV vắng', tl.n, 'a') + (tl.a ? row('Không phép', tl.a, 'a') : '') + '</div>';
+  else if (ctr) b += '<div class="kvs">' + ctrRow(ctr) + (s.off ? '' : row('Tháng ' + (+today().slice(5, 7)), (() => { const mm = ctrMonth(s.id, today().slice(0, 7)); return 'đã dạy ' + mm.done + '/' + mm.plan + ' buổi'; })())) + row('Lịch học', esc(slotText(s)) || '–') + row('Ngày bắt đầu', dmy(s.start) || '–') + row('Có mặt', tl.p, 'p') + row('Có phép', tl.e, 'e') + row('Không phép', tl.n, 'a') + (tl.a ? row('Không phép, không lương', tl.a, 'a') : '') + '</div>';
   else b += '<div class="kvs">' + row('Ngày đăng ký', dmy(s.reg) || '–') + row('Ngày bắt đầu', dmy(s.start) || '–') + row('Lịch học', esc(slotText(s)) || '–') + row('Số buổi đăng ký', c.total) + row('Có mặt', tl.p, 'p') + row('Có phép', tl.e, 'e') + row('Không phép', tl.a, 'a') + row('Tổng còn lại', c.total ? c.left : '–', c.total && c.left <= 0 ? 'rest zero' : c.total && c.left <= lim ? 'rest low' : 'rest') + '</div>';
   b += '<button class="line" data-act="noteLine" data-id="' + s.id + '"><span>Ghi chú</span><em class="one">' + (s.note ? esc(s.note) : '<i class="sub">Thêm ghi chú…</i>') + '</em></button>';
   const cm = cmtsOf(s.id), last = cm[0];
@@ -1230,7 +1232,7 @@ function ctrRow(ctr) {
 }
 function histList(s) {
   const tl = live('att').filter((a) => a.sid === s.id).map((a) => ({ a, o: occByKey(a.id) })).filter((x) => x.o).sort((x, y) => (y.o.d + y.o.t).localeCompare(x.o.d + x.o.t)).slice(0, 60);
-  return tl.length ? '<div class="hist">' + tl.map(({ a, o }) => '<button class="hi st-' + (a.cancel ? 'cancel' : a.st || '') + '" data-act="ses" data-k="' + esc(o.k) + '"><b>' + WD[dOf(o.d).getDay()] + ' ' + dmy(o.d) + ' ' + o.t + '</b><span>' + (a.cancel ? 'Hủy buổi' : (centerOf(s) && CST[a.st]) || ST[a.st] || 'Chưa điểm danh') + '</span></button>').join('') + '</div>' : '<div class="sub">Chưa có buổi nào được ghi.</div>';
+  return tl.length ? '<div class="hist">' + tl.map(({ a, o }) => '<button class="hi st-' + (a.cancel ? 'cancel' : a.st || '') + '" data-act="ses" data-k="' + esc(o.k) + '"><b>' + WD[dOf(o.d).getDay()] + ' ' + dmy(o.d) + ' ' + o.t + '</b><span>' + (a.cancel ? 'Hủy buổi' : stName(o, a.st) || 'Chưa điểm danh') + '</span></button>').join('') + '</div>' : '<div class="sub">Chưa có buổi nào được ghi.</div>';
 }
 function songRows(songs) { return songs.map((z) => '<div class="song"><span class="grow">' + esc(z.name) + '</span><button class="tg ' + (z.status || 'new') + '" data-act="songSt" data-id="' + z.id + '">' + SONG[z.status || 'new'] + '</button><button class="ic sm" data-act="songDel" data-id="' + z.id + '">' + I.x + '</button></div>').join('') || '<div class="sub">Chưa có bài nào.</div>'; }
 function mkCard(m) {
@@ -1615,9 +1617,9 @@ function sesSheet(k) {
   let h = hd(esc(s.name));
   h += '<div class="sub">' + fullDate(o.d) + ' · ' + o.t + '–' + hmOf(hmMin(o.t) + o.dur) + ' (' + lenTxt(o.dur) + ')' + (s.area ? ' · ' + esc(s.area) : '') + '</div>' + (o.moved && o.od ? '<div class="banner mv">' + (a.kept ? 'Giữ ngày giờ cũ khi đổi lịch. Theo lịch mới: ' : 'Dời từ ') + WDL[dOf(o.od).getDay()] + ', ' + dm(o.od) + ' · ' + o.ot + ' <button class="btn sm" data-act="unmove" data-k="' + esc(k) + '">' + (a.kept ? 'Đưa sang giờ mới' : 'Đưa về ngày cũ') + '</button></div>' : '');
   h += '<div class="row chipsrow">' + (o.x && o.x.trial ? '<span class="tg try">Học thử · miễn phí, không trừ buổi</span>' : centerOf(s) ? '<span class="tg ctr">' + esc(centerOf(s).name) + '</span><span class="tg">' + esc(ctrMonthTxt(s.id, o.d.slice(0, 7))) + '</span>' : '<span class="tg">Còn ' + c.left + '/' + c.total + ' buổi</span>') + (o.x && o.x.mkOf ? '<span class="tg yel">Buổi học bù</span>' : '') + (s.maps ? '<a class="tg" href="' + esc(s.maps) + '" target="_blank" rel="noopener">Bản đồ</a>' : '') + '<button class="tg link" data-act="openStu" data-id="' + s.id + '">Trang học viên ›</button></div>';
-  const ctr = centerOf(s) && !(o.x && o.x.trial), opts = ctr ? ['present', 'excused', 'noshow'].concat(st === 'absent' ? ['absent'] : []) : ['present', 'absent', 'excused'];
+  const ctr = centerOf(s) && !(o.x && o.x.trial), opts = ctr ? ['present', 'noshow', 'excused'].concat(st === 'absent' ? ['absent'] : []) : ['present', 'absent', 'excused'];
   h += '<div class="att3' + (opts.length > 3 ? ' n4' : '') + '">' + opts.map((x) => '<button class="' + x + (st === x ? ' on' : '') + '" data-act="att" data-k="' + esc(k) + '" data-st="' + x + '">' + (ctr ? CST[x] : ST[x]) + '</button>').join('') + '</div>';
-  if (ctr) h += '<div class="sub att3h">' + (st === 'noshow' ? 'HV vắng: bạn có mặt nên vẫn tính lương, học viên mất buổi này, không học bù.' : 'Xin nghỉ: không tính lương, chờ học bù. HV vắng: bạn có mặt, vẫn tính lương.') + '</div>';
+  if (ctr) h += '<div class="sub att3h">' + (st === 'absent' ? 'Buổi cũ, ghi không tính lương. Bấm Nghỉ không phép nếu buổi này có lương.' : 'Không phép: vẫn tính lương, học viên mất buổi. Có phép: chưa tính lương, chờ học bù.') + '</div>';
   if (st === 'excused' && a.mk) h += '<div class="banner">Chờ học bù, hạn ' + dmy(a.mk.due) + (a.mk.ded ? ' · đã trừ buổi' : '') + '</div>';
   // đợt 10: this one lesson shorter / longer than the schedule (rare: out of the way, one small row)
   if (!(o.x && o.x.trial) && st !== 'cancel') {
@@ -1643,7 +1645,7 @@ function stuDaySheet(sid, ds) {
   const gone = away.concat(xaway);
   if (os.length === 1 && !gone.length) return sesSheet(os[0].k);
   if (!os.length && !gone.length) return addDaySheet(ds, sid);
-  const stx = (o) => { const st = stOf(o); return st === 'cancel' ? 'Đã hủy' : ST[st] || 'Chưa điểm danh'; };
+  const stx = (o) => { const st = stOf(o); return st === 'cancel' ? 'Đã hủy' : stName(o, st) || 'Chưa điểm danh'; };
   let h = hd(esc(s.name) + ' · ' + fullDate(ds));
   h += os.map((o) => '<button class="li dayses st-' + stOf(o) + '" data-act="ses" data-sub="1" data-k="' + esc(o.k) + '"><b>' + o.t + '</b><span class="grow">' + (o.x && o.x.mkOf ? 'Học bù · ' : o.x && o.x.trial ? 'Học thử · ' : o.x ? 'Buổi lẻ · ' : '') + stx(o) + '</span>' + I.right + '</button>').join('');
   h += gone.map((o) => '<button class="li dayses" data-act="ses" data-sub="1" data-k="' + esc(o.k) + '"><b>' + o.ot + '</b><span class="grow">Đã dời sang ' + WD[dOf(o.d).getDay()] + ' ' + dm(o.d) + ' ' + o.t + '</span>' + I.right + '</button>').join('');
@@ -1832,20 +1834,20 @@ const ACT = {
       closeSheet(false); toast('Đã đưa về ' + dm(o2.od) + ' ' + o2.ot); rerender();
     };
     const st = stOf(o);
-    if (st && st !== 'cancel') return askYes('<h3>Đưa về ngày cũ?</h3><p>Buổi này đã điểm danh <b>' + ST[st] + '</b> ở ngày ' + dm(o.d) + '.</p><p class="sub">Đưa về ' + WDL[dOf(o.od).getDay()] + ', ' + dm(o.od) + ' ' + o.ot + ' thì điểm danh cũng đi theo sang ngày cũ.</p>', 'Đưa về', back);
+    if (st && st !== 'cancel') return askYes('<h3>Đưa về ngày cũ?</h3><p>Buổi này đã điểm danh <b>' + stName(o, st) + '</b> ở ngày ' + dm(o.d) + '.</p><p class="sub">Đưa về ' + WDL[dOf(o.od).getDay()] + ', ' + dm(o.od) + ' ' + o.ot + ' thì điểm danh cũng đi theo sang ngày cũ.</p>', 'Đưa về', back);
     back();
   },
   adExtra: (d) => { const t = $('#adT').value; if (!t) return toast('Chọn giờ.'); put('extra', { id: uid(), sid: d.id, d: d.d, t, dur: +$('#adM').value || 60 }); closeSheet(false); toast('Đã thêm buổi lẻ ' + dm(d.d) + ' ' + t); },
   adMk: (d) => { const t = $('#adT').value; if (!t) return toast('Chọn giờ.'); put('extra', { id: uid(), sid: d.id, d: d.d, t, dur: +$('#adM').value || 60, mkOf: d.k }); closeSheet(false); toast('Đã xếp học bù ' + dm(d.d) + ' ' + t); },
   adMove: (d) => { const t = $('#adT').value; if (!t) return toast('Chọn giờ.'); const o = occByKey(d.k); const a = Object.assign({ id: d.k, sid: o.sid }, get('att', d.k) || {}); a.moveTo = { d: d.d, t }; delete a.kept; a.dur = +$('#adM').value || o.dur; a.d0 = d.d; put('att', a); closeSheet(false); toast('Đã dời buổi ' + dm(o.d) + ' sang ' + dm(d.d) + ' ' + t); },
   attTick: (d) => { closePop(); const o = occByKey(d.k); setAtt(o, 'present'); rerender(); },
-  absMenu: (d, el) => { const o = occByKey(d.k), st = stOf(o), cc = centerOf(stu(o.sid)) && !(o.x && o.x.trial); openPop(el, (cc ? ['excused', 'noshow'] : ['excused', 'absent']).map((x) => '<button class="' + (st === x ? 'on' : '') + '" data-act="absPick" data-k="' + esc(d.k) + '" data-st="' + x + '">' + (cc ? CST[x] : x === 'excused' ? 'Có phép' : 'Không phép') + (st === x ? ' <b>✓</b>' : '') + '</button>').join('')); },
+  absMenu: (d, el) => { const o = occByKey(d.k), st = stOf(o), cc = ctrAtt(o); openPop(el, (cc ? ['excused', 'noshow'].concat(st === 'absent' ? ['absent'] : []) : ['excused', 'absent']).map((x) => '<button class="' + (st === x ? 'on' : '') + '" data-act="absPick" data-k="' + esc(d.k) + '" data-st="' + x + '">' + (x === 'excused' ? 'Có phép' : cc && x === 'absent' ? 'Không phép, không lương' : 'Không phép') + (st === x ? ' <b>✓</b>' : '') + '</button>').join('')); },
   absPick: (d) => {
     closePop(); const o = occByKey(d.k), st = stOf(o), s = stu(o.sid);
     if (st === d.st) { setAtt(o, d.st); rerender(); return; } // picking the ticked one again clears it
     const ex = d.st === 'excused';
     if (ex && !(o.x && o.x.trial)) return excusedSheet(d.k);
-    if (d.st === 'noshow') return askYes('<h3>HV vắng</h3><p><b>' + esc(s.name) + '</b> · ' + fullDate(o.d) + ' · ' + o.t + '</p><p class="sub">Bạn có mặt nên vẫn tính lương. Học viên mất buổi này, không học bù.</p>', 'Lưu', () => { setAtt(occByKey(d.k), d.st); });
+    if (d.st === 'noshow') return askYes('<h3>Nghỉ không phép</h3><p><b>' + esc(s.name) + '</b> · ' + fullDate(o.d) + ' · ' + o.t + '</p><p class="sub">Học viên mất buổi này, không học bù. Bạn vẫn được tính lương.</p>', 'Lưu', () => { setAtt(occByKey(d.k), d.st); });
     askYes('<h3>' + (ex ? 'Nghỉ có phép' : 'Nghỉ không phép') + '</h3><p><b>' + esc(s.name) + '</b> · ' + fullDate(o.d) + ' · ' + o.t + '</p><p class="sub">' + (ex ? 'Không trừ buổi.' : 'Trừ 1 buổi.') + '</p>', 'Lưu', () => { setAtt(occByKey(d.k), d.st); });
   },
   exSave: (d) => { const o = occByKey(d.k); setAtt(o, 'excused'); if (d.d) { const a = get('att', d.k); if (a && a.mk) put('extra', { id: uid(), sid: o.sid, d: d.d, t: d.t, dur: +d.m || o.dur, mkOf: d.k }); toast('Nghỉ có phép · đã xếp bù ' + WD[dOf(d.d).getDay()] + ' ' + dm(d.d) + ' ' + d.t); } closeSheet(false); },
