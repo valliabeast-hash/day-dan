@@ -1,14 +1,17 @@
-/* App Dạy đàn — đợt 3 (+ đợt 5: Lịch gộp Điểm danh, Tiền, học thử, nơi dạy): clean light theme (dark follows the device), thin line icons, colour per môn. One stylesheet for web, Android and PC. */
+/* App Dạy đàn — đợt 3 (+ đợt 5: Lịch gộp Điểm danh, Tiền, học thử, nơi dạy): clean light theme (dark follows the device), thin line icons, lessons coloured by attendance (đợt 18), môn colour only outside the calendar. One stylesheet for web, Android and PC. */
 :root{
   --bg:#f6f7f9;--card:#fff;--ink:#1b2130;--sub:#6b7282;--line:#e6e8ee;--soft:#f0f2f6;
   --acc:#2f6fe0;--acc2:#e9f0fd;
   --ok:#1f9d55;--okb:#e5f5eb;--ex:#b7860b;--exb:#fff4d4;--bad:#d03b2f;--badb:#fdeceb;
+  /* a lesson's attendance (đợt 18), same on every calendar view and the student page: not marked / present / excused / absent / cancelled; *t = text on it */
+  --s-un:#2f6fe0;--s-ok:#17864a;--s-ex:#f2c230;--s-ext:#3b2b00;--s-bad:#d03b2f;--s-off:#dfe2e9;--s-offt:#5d6473;
   --r:14px;--safe-b:env(safe-area-inset-bottom,0px);--safe-t:env(safe-area-inset-top,0px);
   color-scheme:light;
 }
 @media (prefers-color-scheme:dark){:root{
   --bg:#121419;--card:#1b1e26;--ink:#eceef3;--sub:#9aa1b0;--line:#2a2e39;--soft:#232733;
-  --acc:#6e9bff;--acc2:#1f2b46;--ok:#4cc781;--okb:#173022;--ex:#e2b33c;--exb:#352b12;--bad:#f0786c;--badb:#3a1e1c;color-scheme:dark}}
+  --acc:#6e9bff;--acc2:#1f2b46;--ok:#4cc781;--okb:#173022;--ex:#e2b33c;--exb:#352b12;--bad:#f0786c;--badb:#3a1e1c;
+  --s-un:#3a72d8;--s-ok:#1d8549;--s-ex:#dcae2c;--s-ext:#2b2000;--s-bad:#cf4437;--s-off:#2c313c;--s-offt:#9aa1b0;color-scheme:dark}}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
 button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0;text-align:inherit}
@@ -129,7 +132,7 @@ h3{font-size:14px;margin:16px 0 6px;display:flex;align-items:center;gap:8px;just
 .mc.today b{background:var(--acc);color:#fff}
 .mdots{display:flex;gap:3px;flex-wrap:wrap;justify-content:center}.mdots i{width:6px;height:6px;border-radius:50%}
 .ml{align-self:stretch;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-left:3px solid var(--m);padding:0 4px;border-radius:3px;background:var(--soft);text-align:left}
-.ml.st-present{background:var(--okb)}.ml.st-absent{background:var(--badb)}.ml.st-excused{background:var(--exb)}
+.ml.st-{background:var(--acc2)}.ml.st-present{background:var(--okb)}.ml.st-absent,.ml.st-noshow{background:var(--badb)}.ml.st-excused{background:var(--exb)}
 .grid{position:relative;display:grid;margin-left:46px;background:var(--card);border:1px solid var(--line);border-radius:var(--r)}
 .grid.g1{grid-template-columns:1fr}.grid.g7{grid-template-columns:repeat(7,1fr)}
 .hrs{position:absolute;left:-46px;top:0;width:42px}
@@ -228,13 +231,13 @@ h3{font-size:14px;margin:16px 0 6px;display:flex;align-items:center;gap:8px;just
 .sday{text-align:center;font-size:13.5px;height:34px;line-height:30px;border-radius:9px;border:2px solid transparent}
 .sday.out{opacity:.35}
 .sday.today{border-color:var(--acc)}
-.sday.present{background:var(--ok);color:#fff;font-weight:600}
-.sday.excused{background:#f2c230;color:#3b2b00;font-weight:600}
-.sday.absent{background:var(--bad);color:#fff;font-weight:600}
+.sday.present{background:var(--s-ok);color:#fff;font-weight:600}
+.sday.excused{background:var(--s-ex);color:var(--s-ext);font-weight:600}
+.sday.absent,.sday.noshow{background:var(--s-bad);color:#fff;font-weight:600}
 .sday.plan{box-shadow:inset 0 0 0 1.5px var(--sub)}
 .legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--sub);margin-top:8px}
 .legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
-.legend .present::before{background:var(--ok)}.legend .excused::before{background:#f2c230}.legend .absent::before{background:var(--bad)}.legend .plan::before{box-shadow:inset 0 0 0 1.5px var(--sub)}
+.legend .present::before{background:var(--s-ok)}.legend .excused::before{background:var(--s-ex)}.legend .absent::before,.legend .noshow::before{background:var(--s-bad)}.legend .plan::before{box-shadow:inset 0 0 0 1.5px var(--sub)}
 .card.mk{display:flex;flex-direction:column;gap:8px}.card.mk.over{border-color:var(--bad)}
 .red{color:var(--bad);font-weight:600}.yel{color:var(--ex);font-weight:600}
 .more{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:0 14px 10px;margin:14px 0}
@@ -247,7 +250,7 @@ h3{font-size:14px;margin:16px 0 6px;display:flex;align-items:center;gap:8px;just
 .hist{display:flex;flex-direction:column}
 .hi{display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px}
 .hi span{color:var(--sub)}
-.hi.st-present span{color:var(--ok)}.hi.st-absent span{color:var(--bad)}.hi.st-excused span{color:var(--ex)}
+.hi.st-present span{color:var(--ok)}.hi.st-absent span,.hi.st-noshow span{color:var(--bad)}.hi.st-excused span{color:var(--ex)}
 
 /* Note (Keep style) */
 .tabs{display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px;scrollbar-width:none}
@@ -478,7 +481,7 @@ button.sday:active{transform:scale(.94)}
 .cl b.proj{color:inherit;font-size:inherit}
 .sheet #ncBox .hd{position:static;background:none;padding:0;margin:-2px 0 4px;justify-content:space-between}
 .li.dayses{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:12px 10px;border:1px solid var(--line);border-radius:var(--r);margin:6px 0;background:var(--card)}
-.li.dayses.st-present b{color:var(--ok)}.li.dayses.st-absent b{color:var(--bad)}.li.dayses.st-excused b{color:var(--ex)}
+.li.dayses.st-present b{color:var(--ok)}.li.dayses.st-absent b,.li.dayses.st-noshow b{color:var(--bad)}.li.dayses.st-excused b{color:var(--ex)}
 .ac .sub .tg.ctr{margin-left:4px;font-size:11.5px;vertical-align:1px}
 
 /* ---------- đợt 7: Lịch like Google Calendar's week, Học viên tabs, Chat switch in the top bar, Nơi dạy row ---------- */
@@ -533,10 +536,8 @@ button.sday:active{transform:scale(.94)}
 .wev b{font-size:12.5px;font-weight:650;width:100%;overflow:hidden;overflow-wrap:anywhere;word-break:break-word}
 .wev .wct{font-size:10px;font-weight:600;background:rgba(255,255,255,.25);border-radius:4px;padding:0 3px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wev small{font-size:11px;opacity:.9;white-space:nowrap}
-.wev .wtk{position:absolute;top:1px;right:2px;font-style:normal;font-size:11px;font-weight:800;background:rgba(255,255,255,.9);color:var(--ok);width:15px;height:15px;line-height:15px;text-align:center;border-radius:50%}
-.wev.st-present{padding-right:17px}
-.wev.st-absent,.wev.st-excused{opacity:.38}
-.wev.st-cancel{opacity:.3}.wev.st-cancel b{text-decoration:line-through}
+.wev.st-excused{color:var(--s-ext)}.wev.st-excused .wct{background:rgba(0,0,0,.13)}
+.wev.st-cancel{color:var(--s-offt);box-shadow:none}.wev.st-cancel b{text-decoration:line-through}.wev.st-cancel .wct{background:rgba(127,133,148,.2)}
 .wg-col .now{left:-1px;z-index:3}
 .wghost{position:absolute;left:2px;right:2px;border-radius:6px;background:var(--acc2);border:2px dashed var(--acc);z-index:2}
 .tline{display:flex;align-items:center;gap:6px;width:100%;margin:12px 0 0;padding:11px 12px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);font-size:14.5px;font-weight:550;text-align:left}
@@ -645,9 +646,6 @@ button.sday:active{transform:scale(.94)}
 .att3 .noshow.on{background:var(--bad);border-color:var(--bad);color:#fff}
 .dd.on.noshow{background:var(--badb);border-color:var(--bad);color:var(--bad);font-weight:600}
 .att3h{margin:-6px 2px 10px;font-size:12.5px}
-.sday.noshow{background:var(--org);color:#fff;font-weight:600}
-.legend .noshow::before{background:var(--org)}
-.wev.st-noshow{opacity:.6}
 /* this lesson's length */
 .lenrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 8px}
 .lenrow .sub{font-size:12.5px}

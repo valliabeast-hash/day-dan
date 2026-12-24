@@ -13,7 +13,7 @@
  * Hooks for later rounds: chat / @Gemini / Firebase (đợt 2), Android widget + "Dạy đàn" Google Calendar (đợt 3). */
 'use strict';
 (function () {
-const VER = '17.0';
+const VER = '18.0';
 const SCOPE = 'https://www.googleapis.com/auth/drive';
 const COLS = ['students', 'packs', 'att', 'extra', 'songs', 'notes', 'tabs', 'set', 'cmts', 'centers', 'pays', 'priv', 'imp', 'gem']; // đợt 10: priv = Việc riêng, imp = dòng đã nhập từ Google Lịch / .ics; đợt 14: gem = cuộc trò chuyện riêng với Gemini
 const WD = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -692,8 +692,14 @@ const rerender = () => { render.keep = true; render(); };
 window.addEventListener('resize', () => { if (EMAIL && wide() !== UI.wide) rerender(); });
 
 /* ---------- small parts ---------- */
+/* đợt 18: on every calendar view a lesson's colour is its attendance, no longer its subject (môn); the colours are --s-* in app.css, shared with the student page.
+   The second value is the same colour as plain hex for the Android widget. */
+const STC = { '': ['un', '#2f6fe0'], present: ['ok', '#17864a'], excused: ['ex', '#f2c230'], absent: ['bad', '#d03b2f'], noshow: ['bad', '#d03b2f'], cancel: ['off', '#c3c8d2'] };
+const stVar = (o) => 'var(--s-' + (STC[stOf(o)] || STC[''])[0] + ')';
+const stHex = (o) => (STC[stOf(o)] || STC[''])[1];
+const stTxt = (o) => (stOf(o) === 'cancel' ? 'Đã hủy' : stName(o, stOf(o)) || 'Chưa điểm danh');
 function sesChip(o, kind) {
-  const s = stu(o.sid), st = stOf(o), m = MON[monOf(s)].c;
+  const s = stu(o.sid), st = stOf(o), m = stVar(o);
   const mark = st === 'present' ? ' ✓' : st === 'absent' ? ' ✗' : st === 'excused' ? ' ⏳' : st === 'noshow' ? ' ⊘' : '';
   const tag = (o.x && o.x.trial ? '<span class="tg try">thử</span>' : '') + (o.x && o.x.mkOf ? '<span class="tg">bù</span>' : '') + (o.moved ? '<span class="tg">dời</span>' : '') + (st === 'cancel' ? '<span class="tg">hủy</span>' : '') + (centerOf(s) ? '<span class="tg ctr">' + esc(ctrShort(centerOf(s))) + '</span>' : '');
   if (kind === 'mini') return '<button class="mini st-' + st + '" style="--m:' + m + '" data-act="ses" data-sub="1" data-k="' + esc(o.k) + '"><b>' + o.t + '</b> ' + esc(s.name) + '</button>';
@@ -749,8 +755,8 @@ function weekGrid(days, t) {
       const s = stu(o.sid), st = stOf(o), ctr = centerOf(s);
       const tag = o.x && o.x.trial ? 'thử' : o.x && o.x.mkOf ? 'bù' : '';
       const top = (x.s / 60 - H0) * PXH, ht = Math.max(22, (x.e - x.s) / 60 * PXH - 2);
-      h += '<button class="wev st-' + st + (x.n > 1 ? ' nar' : '') + '" style="top:' + top + 'px;height:' + ht + 'px;left:calc(' + x.col * w + '% + 1px);width:calc(' + w + '% - 3px);--m:' + MON[monOf(s)].c + '" data-act="ses" data-k="' + esc(o.k) + '" title="' + esc(s.name + ' · ' + o.t + (ctr ? ' · ' + ctr.name : '')) + '">' +
-        (st === 'present' ? '<i class="wtk" aria-label="Có mặt">✓</i>' : '') + '<b>' + esc(s.name) + '</b>' + (ctr ? '<span class="wct">' + esc(ctrShort(ctr)) + '</span>' : '') + (tag ? '<span class="wct">' + tag + '</span>' : '') + (UI.wide || n === 1 ? '<small>' + o.t + '–' + hmOf(x.e) + '</small>' : '') + '</button>';
+      h += '<button class="wev st-' + st + (x.n > 1 ? ' nar' : '') + '" style="top:' + top + 'px;height:' + ht + 'px;left:calc(' + x.col * w + '% + 1px);width:calc(' + w + '% - 3px);--m:' + stVar(o) + '" data-act="ses" data-k="' + esc(o.k) + '" title="' + esc(s.name + ' · ' + o.t + (ctr ? ' · ' + ctr.name : '') + ' · ' + stTxt(o)) + '">' +
+        '<b>' + esc(s.name) + '</b>' + (ctr ? '<span class="wct">' + esc(ctrShort(ctr)) + '</span>' : '') + (tag ? '<span class="wct">' + tag + '</span>' : '') + (UI.wide || n === 1 ? '<small>' + o.t + '–' + hmOf(x.e) + '</small>' : '') + '</button>';
     }
     if (ds === t) { const y = (now.getHours() + now.getMinutes() / 60 - H0) * PXH; if (y > 0 && y < (H1 - H0) * PXH) h += '<i class="now" style="top:' + y + 'px"></i>'; }
     h += '</div>';
@@ -824,7 +830,7 @@ function miniMonth(pm) {
     const ds = addDays(g0, i); if (i === 35 && dOf(ds).getMonth() !== m) break;
     const os = occsOn(ds).filter((o) => stOf(o) !== 'cancel').concat(privOn(ds));
     const inWk = UI.cv === 'week' ? mondayOf(ds) === mondayOf(UI.cd) : UI.cv === 'day' ? ds === UI.cd : false;
-    g += '<button class="dc' + (dOf(ds).getMonth() !== m ? ' out' : '') + (ds === t ? ' today' : '') + (inWk ? ' inwk' : '') + '" data-act="cdrop" data-d="' + ds + '"><b>' + dOf(ds).getDate() + '</b><span class="sdots">' + os.slice(0, 4).map((o) => '<i style="background:' + (o.pv ? 'var(--pv)' : MON[monOf(stu(o.sid))].c) + '"></i>').join('') + '</span></button>';
+    g += '<button class="dc' + (dOf(ds).getMonth() !== m ? ' out' : '') + (ds === t ? ' today' : '') + (inWk ? ' inwk' : '') + '" data-act="cdrop" data-d="' + ds + '"><b>' + dOf(ds).getDate() + '</b><span class="sdots">' + os.slice(0, 4).map((o) => '<i style="background:' + (o.pv ? 'var(--pv)' : stVar(o)) + '"></i>').join('') + '</span></button>';
   }
   return g + '</div></div>';
 }
@@ -974,7 +980,7 @@ function calBody(cv, d, t) {
       const ds = addDays(g0, i), os = occsOn(ds).filter((o) => stOf(o) !== 'cancel').concat(privOn(ds)).sort((a, b) => a.t.localeCompare(b.t));
       if (i === 35 && dOf(ds).getMonth() !== m) break;
       b += '<button class="mc' + (dOf(ds).getMonth() !== m ? ' out' : '') + (ds === t ? ' today' : '') + '" data-act="cpick" data-d="' + ds + '"><b>' + dOf(ds).getDate() + '</b>' +
-        (UI.wide ? os.slice(0, 3).map((o) => o.pv ? '<span class="ml pv">' + o.t + ' ' + esc(o.p.title || 'Việc riêng') + '</span>' : '<span class="ml st-' + stOf(o) + '" style="--m:' + MON[monOf(stu(o.sid))].c + '">' + o.t + ' ' + esc(stu(o.sid).name) + '</span>').join('') + (os.length > 3 ? '<span class="sub">+' + (os.length - 3) + '</span>' : '') : (os.length ? '<span class="mdots">' + os.slice(0, 4).map((o) => '<i style="background:' + (o.pv ? 'var(--pv)' : MON[monOf(stu(o.sid))].c) + '"></i>').join('') + '</span>' : '')) + '</button>';
+        (UI.wide ? os.slice(0, 3).map((o) => o.pv ? '<span class="ml pv">' + o.t + ' ' + esc(o.p.title || 'Việc riêng') + '</span>' : '<span class="ml st-' + stOf(o) + '" style="--m:' + stVar(o) + '">' + o.t + ' ' + esc(stu(o.sid).name) + '</span>').join('') + (os.length > 3 ? '<span class="sub">+' + (os.length - 3) + '</span>' : '') : (os.length ? '<span class="mdots">' + os.slice(0, 4).map((o) => '<i style="background:' + (o.pv ? 'var(--pv)' : stVar(o)) + '"></i>').join('') + '</span>' : '')) + '</button>';
     }
     b += '</div></div><div class="sub hint">Bấm một ngày để xem tuần đó. Vuốt sang trái / phải để đổi tháng.</div>';
   } else if (cv === 'day') {
@@ -1100,7 +1106,7 @@ function qaRead() { const s = $('#qaS'), e = $('#qaE'); if (s && s.value) { cons
 
 /* ---------- Điểm danh ---------- */
 function attCard(o) {
-  const s = stu(o.sid), st = stOf(o), m = MON[monOf(s)].c, abs = st === 'excused' ? 'Có phép' : st === 'absent' ? (ctrAtt(o) ? 'Không lương' : 'Không phép') : st === 'noshow' ? 'Không phép' : '';
+  const s = stu(o.sid), st = stOf(o), m = stVar(o), abs = st === 'excused' ? 'Có phép' : st === 'absent' ? (ctrAtt(o) ? 'Không lương' : 'Không phép') : st === 'noshow' ? 'Không phép' : '';
   const tag = (o.x && o.x.trial ? '' : o.x && o.x.mkOf ? ' · học bù' : o.x ? ' · buổi lẻ' : '') + (o.moved && o.od ? ' · dời từ ' + WD[dOf(o.od).getDay()] + ' ' + dm(o.od) : o.moved ? ' · đã dời' : '');
   const ctr = centerOf(s), c = !ctr && !s.trial ? counts(s.id) : null, low = c && c.total && c.left <= +S().lowLeft;
   return '<div class="ac st-' + st + (UI.sid === s.id ? ' sel' : '') + '" style="--m:' + m + '" data-act="openStu" data-id="' + s.id + '"><span class="bar"></span><div class="grow"><div class="nm">' + esc(s.name) + (o.x && o.x.trial ? '<span class="tg try">Học thử</span>' : '') + (low ? '<span class="tg org">còn ' + Math.max(0, c.left) + '</span>' : '') + '</div><div class="sub">' + o.t + ' · ' + MON[monOf(s)].n + esc(tag) + (!ctr && s.area ? ' · ' + esc(s.area) : '') + (ctr ? ' <span class="tg ctr">' + esc(ctrShort(ctr)) + '</span>' : '') + '</div></div>' +
@@ -1645,7 +1651,7 @@ function stuDaySheet(sid, ds) {
   const gone = away.concat(xaway);
   if (os.length === 1 && !gone.length) return sesSheet(os[0].k);
   if (!os.length && !gone.length) return addDaySheet(ds, sid);
-  const stx = (o) => { const st = stOf(o); return st === 'cancel' ? 'Đã hủy' : stName(o, st) || 'Chưa điểm danh'; };
+  const stx = stTxt;
   let h = hd(esc(s.name) + ' · ' + fullDate(ds));
   h += os.map((o) => '<button class="li dayses st-' + stOf(o) + '" data-act="ses" data-sub="1" data-k="' + esc(o.k) + '"><b>' + o.t + '</b><span class="grow">' + (o.x && o.x.mkOf ? 'Học bù · ' : o.x && o.x.trial ? 'Học thử · ' : o.x ? 'Buổi lẻ · ' : '') + stx(o) + '</span>' + I.right + '</button>').join('');
   h += gone.map((o) => '<button class="li dayses" data-act="ses" data-sub="1" data-k="' + esc(o.k) + '"><b>' + o.ot + '</b><span class="grow">Đã dời sang ' + WD[dOf(o.d).getDay()] + ' ' + dm(o.d) + ' ' + o.t + '</span>' + I.right + '</button>').join('');
@@ -3153,7 +3159,7 @@ function widgetPush() {
       const days = {}, t0 = addDays(mondayOf(today()), -14);
       for (let i = 0; i < 84; i++) {
         const ds = addDays(t0, i), os = occsOn(ds).concat(privOn(ds)).sort((a, b) => a.t.localeCompare(b.t));
-        if (os.length) days[ds] = os.map((o) => { if (o.pv) return { k: o.k, t: o.t, n: o.p.title || 'Việc riêng', a: '', c: '#8a8f98', s: '' }; const s = stu(o.sid); return { k: o.k, t: o.t, n: s.name, a: s.area || '', c: MON[monOf(s)].c, s: stOf(o) }; });
+        if (os.length) days[ds] = os.map((o) => { if (o.pv) return { k: o.k, t: o.t, n: o.p.title || 'Việc riêng', a: '', c: '#8a8f98', s: '' }; const s = stu(o.sid); return { k: o.k, t: o.t, n: s.name, a: s.area || '', c: stHex(o), s: stOf(o) === 'noshow' ? 'absent' : stOf(o) }; });
       }
       const low = lowList().length;
       DDCap.Widget.update({ json: JSON.stringify({ gen: Date.now(), from: t0, to: addDays(t0, 83), low: low ? low + ' học viên sắp hết buổi' : '', days }) }).catch(() => {});
